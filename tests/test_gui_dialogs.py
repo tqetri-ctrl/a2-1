@@ -1,3 +1,5 @@
+from unittest import mock
+
 from budget_app.gui.dialogs import BudgetDialog, CategoryDialog
 from tests.test_gui_form import FormCase
 
@@ -63,3 +65,19 @@ class CategoryDialogTest(FormCase):
         self.repo.delete("TX-000001")
         self.form.save()
         self.assertIn("F5", self.errors())
+
+
+class DialogPlacementTest(FormCase):
+    def test_opens_over_main_window(self):
+        with mock.patch.object(self.root, "winfo_rootx", return_value=300), \
+                mock.patch.object(self.root, "winfo_rooty", return_value=200):
+            dialog = BudgetDialog(self.app)
+        self.root.update()
+        want = "+380+260"
+        self.assertTrue(dialog.geometry().endswith(want), dialog.geometry())
+
+    def test_amount_hint_allows_commas(self):
+        self.add(amount="abc")
+        hint = self.form.errors["amount"].get()
+        self.assertIn("15,000", hint)
+        self.assertNotIn("쉼표 없이", hint)

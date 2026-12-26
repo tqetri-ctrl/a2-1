@@ -19,6 +19,7 @@ class Dialog(tk.Toplevel):
         self.app = app
         self.title(title)
         self.transient(app.root)
+        self.geometry(f"+{app.root.winfo_rootx() + 80}+{app.root.winfo_rooty() + 60}")
         self.bind("<Escape>", lambda event: self.destroy())
         self.body = ttk.Frame(self, padding=10)
         self.body.pack(fill="both", expand=True)

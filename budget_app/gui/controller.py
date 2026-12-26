@@ -52,6 +52,14 @@ def normalize_amount(text: str) -> str:
     return value
 
 
+def parse_screen_amount(text: str) -> int:
+    """화면 입력용: 천 단위 쉼표를 허용하고, 안내 문구도 그에 맞춘다."""
+    try:
+        return parse_amount(normalize_amount(text))
+    except AppError as error:
+        raise AppError(error.cause, "숫자를 입력하세요. 예: 15000 또는 15,000") from None
+
+
 def check_fields(checks: dict[str, Callable[[], object]]) -> None:
     """모든 칸을 검사해 오류를 한꺼번에 알린다."""
     errors: dict[str, AppError] = {}
@@ -144,7 +152,7 @@ class Controller:
         return self.service.remove_category(name, replace)
 
     def set_budget(self, amount_text: str) -> None:
-        self.budget_service.set_budget(self.month, parse_amount(normalize_amount(amount_text)))
+        self.budget_service.set_budget(self.month, parse_screen_amount(amount_text))
 
     def budgets(self) -> list[Budget]:
         return self.budget_store.list_all()
@@ -154,14 +162,13 @@ class Controller:
         return self.rule_store.list_all()
 
     def add_rule(self, day: str, values: FormValues) -> RecurringRule:
-        amount = normalize_amount(values.amount)
         check_fields({
             "day": lambda: parse_day(day),
             "type": lambda: parse_type(values.type),
             "category": lambda: self.service.require_category(values.category.strip()),
-            "amount": lambda: parse_amount(amount),
+            "amount": lambda: parse_screen_amount(values.amount),
         })
-        return self.rule_store.add(parse_type(values.type), parse_day(day), parse_amount(amount),
+        return self.rule_store.add(parse_type(values.type), parse_day(day), parse_screen_amount(values.amount),
                                    values.category.strip(), values.memo.strip(), parse_tags(values.tags))
 
     def remove_rule(self, rule_id: str) -> None:
@@ -199,21 +206,20 @@ class Controller:
         return self.repo.get(tx_id)
 
     def save(self, tx_id: str | None, values: FormValues) -> Transaction:
-        amount = normalize_amount(values.amount)
         check_fields({
             "date": lambda: parse_date(values.date),
             "type": lambda: parse_type(values.type),
             "category": lambda: self.service.require_category(values.category.strip()),
-            "amount": lambda: parse_amount(amount),
+            "amount": lambda: parse_screen_amount(values.amount),
         })
         if tx_id is None:
             return self.service.add(
-                parse_type(values.type), parse_date(values.date), parse_amount(amount),
+                parse_type(values.type), parse_date(values.date), parse_screen_amount(values.amount),
                 values.category.strip(), values.memo.strip(), parse_tags(values.tags))
         self._require(tx_id)
         return self.service.update(tx_id, {
             "date": values.date, "type": values.type, "category": values.category,
-            "amount": amount, "memo": values.memo, "tags": values.tags,
+            "amount": normalize_amount(values.amount), "memo": values.memo, "tags": values.tags,
         })
 
     def delete(self, tx_id: str) -> None:
