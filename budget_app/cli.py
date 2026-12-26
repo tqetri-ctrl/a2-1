@@ -13,6 +13,7 @@ from budget_app.decorators import (close_logging, handle_errors, log_call, measu
 from budget_app.errors import AppError
 from budget_app.formatters import format_row
 from budget_app.models import SearchFilter, Transaction
+from budget_app.recurring import RecurringStore, apply_month
 from budget_app.repository import (BudgetStore, CategoryStore, TransactionRepository,
                                    init_data_dir)
 from budget_app.services import BudgetService, TransactionService
@@ -129,7 +130,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _service(args: argparse.Namespace) -> TransactionService:
-    return TransactionService(TransactionRepository(args.data_dir), CategoryStore(args.data_dir))
+    return TransactionService(TransactionRepository(args.data_dir), CategoryStore(args.data_dir),
+                              RecurringStore(args.data_dir))
 
 
 def prompt_until(label: str, parse: Callable[[str], T]) -> T:
@@ -281,6 +283,54 @@ def import_transactions(args: argparse.Namespace) -> int:
 @command("backup")
 def backup_data(args: argparse.Namespace) -> int:
     print(f"[완료] 백업: {create_backup(args.data_dir, datetime.now())}")
+    return 0
+
+
+def _parse_day(text: str) -> int:
+    if not text.strip().isdecimal() or not 1 <= int(text) <= 31:
+        raise AppError("일자는 1~31이어야 합니다.", "예: 25")
+    return int(text)
+
+
+@command("recurring add")
+def recurring_add(args: argparse.Namespace) -> int:
+    service = _service(args)
+    rule = RecurringStore(args.data_dir).add(
+        type=prompt_until("타입(income/expense): ", parse_type),
+        day=prompt_until("매월 며칠(1-31): ", _parse_day),
+        amount=prompt_until("금액(양수): ", parse_amount),
+        category=prompt_until("카테고리: ", lambda text: service.require_category(text.strip())),
+        memo=input("메모(선택): ").strip(),
+        tags=parse_tags(input("태그(쉼표로 구분, 없으면 엔터): ")),
+    )
+    print(f"[저장 완료] id={rule.id}")
+    return 0
+
+
+@command("recurring list")
+def recurring_list(args: argparse.Namespace) -> int:
+    rules = RecurringStore(args.data_dir).list_all()
+    for rule in rules:
+        print(f"{rule.id} | 매월 {rule.day}일 | {rule.type} | {rule.category} | "
+              f"{rule.amount} | {rule.memo}".rstrip())
+    if not rules:
+        print("데이터 없음")
+    return 0
+
+
+@command("recurring remove")
+def recurring_remove(args: argparse.Namespace) -> int:
+    if not RecurringStore(args.data_dir).remove(args.id):
+        raise AppError(f"없는 데이터입니다: id={args.id}", "recurring list로 id를 확인하세요.")
+    print(f"[삭제 완료] id={args.id}")
+    return 0
+
+
+@command("recurring apply")
+def recurring_apply(args: argparse.Namespace) -> int:
+    created, skipped = apply_month(parse_month(args.month), RecurringStore(args.data_dir),
+                                   _service(args))
+    print(f"[완료] 생성 {created}건, 건너뜀 {skipped}건")
     return 0
 
 

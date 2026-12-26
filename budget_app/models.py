@@ -81,3 +81,27 @@ class Summary:
     @property
     def over(self) -> int:
         return 0 if self.budget is None else max(0, self.expense - self.budget)
+
+
+@dataclass(frozen=True)
+class RecurringRule:
+    """매월 day일에 생성하는 거래. applied는 이미 생성한 달."""
+
+    id: str
+    type: TxType
+    day: int
+    amount: int
+    category: str
+    memo: str = ""
+    tags: tuple[str, ...] = ()
+    applied: tuple[str, ...] = ()
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "RecurringRule":
+        rule = cls(**{**data, "tags": tuple(data.get("tags", ())),
+                      "applied": tuple(data.get("applied", ()))})
+        if (rule.type not in ("income", "expense") or type(rule.day) is not int
+                or not 1 <= rule.day <= 31 or type(rule.amount) is not int):
+            raise ValueError("필드 형식 오류")
+        int(rule.id.removeprefix("RC-"))
+        return rule

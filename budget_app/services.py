@@ -6,6 +6,7 @@ from itertools import islice
 
 from budget_app.errors import AppError
 from budget_app.models import Budget, SearchFilter, Summary, Transaction, TxType
+from budget_app.recurring import RecurringStore
 from budget_app.repository import BudgetStore, CategoryStore, TransactionRepository
 from budget_app.validators import parse_amount, parse_date, parse_tags, parse_type
 
@@ -15,9 +16,11 @@ def _not_found(tx_id: str) -> AppError:
 
 
 class TransactionService:
-    def __init__(self, repo: TransactionRepository, categories: CategoryStore) -> None:
+    def __init__(self, repo: TransactionRepository, categories: CategoryStore,
+                 recurring: RecurringStore | None = None) -> None:
         self.repo = repo
         self.categories = categories
+        self.recurring = recurring
 
     def add_category(self, name: str) -> None:
         if not self.categories.add(name):
@@ -37,12 +40,19 @@ class TransactionService:
             if replace == name:
                 raise AppError("대체 카테고리가 삭제 대상과 같습니다.", "다른 카테고리를 지정하세요.")
             self.require_category(replace)
+        rules = self.recurring.list_all() if self.recurring else []
+        rule_uses = any(rule.category == name for rule in rules)
+        tx_uses = self.repo.uses_category(name)
+        if (tx_uses or rule_uses) and replace is None:
+            raise AppError(f"사용 중인 카테고리는 삭제할 수 없습니다: {name}",
+                           "category remove -replace <대체 카테고리> 로 거래를 옮기고 삭제하세요.")
         moved = 0
-        if self.repo.uses_category(name):
-            if replace is None:
-                raise AppError(f"사용 중인 카테고리는 삭제할 수 없습니다: {name}",
-                               "category remove -replace <대체 카테고리> 로 거래를 옮기고 삭제하세요.")
+        if tx_uses:
             moved = self.repo.rename_category(name, replace)
+        if rule_uses:
+            self.recurring.save_all(
+                with_changes(rule, category=replace) if rule.category == name else rule
+                for rule in rules)
         self.categories.remove(name)
         return moved
 
