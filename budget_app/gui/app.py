@@ -8,6 +8,7 @@ from types import TracebackType
 from budget_app.decorators import logger
 from budget_app.errors import AppError
 from budget_app.gui.controller import Controller
+from budget_app.gui.dashboard import SummaryPanel
 
 FONT = "맑은 고딕"
 TITLE = "용돈 기입장"
@@ -55,6 +56,8 @@ class App:
         self.right.grid(row=1, column=1, sticky="ns")
         self.bottom.grid(row=2, column=0, columnspan=2, sticky="ew")
         ttk.Label(self.bottom, textvariable=self.status).pack(side="right")
+        self.summary_panel = SummaryPanel(self.top, self)
+        self.refreshers.append(self.summary_panel.refresh)
 
     def set_status(self, text: str) -> None:
         self.status.set(text)
