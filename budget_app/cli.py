@@ -9,7 +9,7 @@ from budget_app.decorators import (close_logging, handle_errors, log_call, measu
                                    report, setup_logging)
 from budget_app.errors import AppError
 from budget_app.formatters import format_row
-from budget_app.models import Transaction
+from budget_app.models import SearchFilter, Transaction
 from budget_app.repository import CategoryStore, TransactionRepository, init_data_dir
 from budget_app.services import TransactionService
 from budget_app.validators import (parse_amount, parse_date, parse_name, parse_positive_int,
@@ -164,6 +164,26 @@ def add_transaction(args: argparse.Namespace) -> int:
 @command("list")
 def list_transactions(args: argparse.Namespace) -> int:
     _print_rows(_service(args).recent(parse_positive_int(args.limit)))
+    return 0
+
+
+def _date_range(args: argparse.Namespace) -> tuple[str | None, str | None]:
+    start = None if args.date_from is None else parse_date(args.date_from)
+    end = None if args.date_to is None else parse_date(args.date_to)
+    if start and end and start > end:
+        raise AppError("시작일이 종료일보다 늦습니다.", "-from 에 더 이른 날짜를 지정하세요.")
+    return start, end
+
+
+@command("search")
+def search_transactions(args: argparse.Namespace) -> int:
+    start, end = _date_range(args)
+    condition = SearchFilter(
+        date_from=start, date_to=end, category=args.category,
+        type=None if args.type is None else parse_type(args.type),
+        query=args.query, tag=args.tag,
+    )
+    _print_rows(_service(args).search(condition))
     return 0
 
 

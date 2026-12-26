@@ -39,3 +39,23 @@ class Transaction:
 class Budget:
     month: str
     amount: int
+
+
+@dataclass(frozen=True)
+class SearchFilter:
+    """지정한 조건을 모두 만족(AND)해야 한다. 기간은 양 끝을 포함한다."""
+
+    date_from: str | None = None
+    date_to: str | None = None
+    category: str | None = None
+    type: TxType | None = None
+    query: str | None = None
+    tag: str | None = None
+
+    def matches(self, tx: Transaction) -> bool:
+        return ((self.date_from is None or tx.date >= self.date_from)
+                and (self.date_to is None or tx.date <= self.date_to)
+                and (self.category is None or tx.category == self.category)
+                and (self.type is None or tx.type == self.type)
+                and (self.query is None or self.query.casefold() in tx.memo.casefold())
+                and (self.tag is None or self.tag in tx.tags))

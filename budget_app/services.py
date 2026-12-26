@@ -3,7 +3,7 @@ from collections.abc import Iterator
 from itertools import islice
 
 from budget_app.errors import AppError
-from budget_app.models import Transaction, TxType
+from budget_app.models import SearchFilter, Transaction, TxType
 from budget_app.repository import CategoryStore, TransactionRepository
 
 
@@ -48,3 +48,6 @@ class TransactionService:
 
     def recent(self, limit: int) -> Iterator[Transaction]:
         return islice(self.repo.iter_newest(), limit)
+
+    def search(self, condition: SearchFilter) -> Iterator[Transaction]:
+        return filter(condition.matches, self.repo.iter_newest())
