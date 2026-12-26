@@ -2,6 +2,116 @@
 
 파일에 저장하는 콘솔 가계부입니다. 구조와 설계 이유는 [docs/concepts.md](docs/concepts.md)에 정리했습니다.
 
+- [프로젝트 목표 달성 결과](#프로젝트-목표-달성-결과)
+- [실행 방법](#실행-방법) · [저장 파일](#저장-파일) · [명령 예시](#명령-예시) · [CSV 스키마](#csv-스키마-importexport-공통) · [테스트](#테스트)
+
+## 프로젝트 목표 달성 결과
+
+[미션 문서](docs/mission.md)의 과제 목표 5가지와 최종 결과물 10가지 기능을 구현했습니다. 아래 화면은 프로그램을 실제로 실행해 나온 출력을 이미지로 만든 것입니다 (Windows, Python 3.14.3).
+
+| 과제 목표 | 결과 | 근거 |
+|---|---|---|
+| 파일 기반 영구 저장, CRUD·검색·요약·입출력 | 달성 | [목표 1](#목표-1-파일-기반-저장과-crud검색요약입출력) |
+| 모듈 구조화와 계층별 책임 | 달성 | [목표 2](#목표-2-모듈-구조와-계층별-책임) |
+| `yield` 제너레이터 스트리밍 | 달성 | [목표 3](#목표-3-제너레이터-스트리밍) |
+| 데코레이터로 공통 관심사 분리 | 달성 | [목표 4](#목표-4-데코레이터로-공통-관심사-분리) |
+| 타입 힌트로 입출력 계약 명시 | 달성 | [목표 5](#목표-5-타입-힌트) |
+
+### 목표 1. 파일 기반 저장과 CRUD·검색·요약·입출력
+
+거래, 카테고리, 예산을 각각 JSONL 파일에 저장해 프로그램을 종료해도 유지됩니다.
+
+**거래 추가와 목록** (`add`, `list`)
+
+![add로 거래를 추가하고 list로 최신순 4건을 출력한 화면](docs/images/01-add-list.png)
+
+**검색, 수정, 삭제** (`search`, `update`, `delete`)
+
+![search, update, delete 실행과 없는 id 삭제 오류 화면](docs/images/02-search-update-delete.png)
+
+**예산, 월별 요약, 카테고리** (`budget`, `summary`, `category`)
+
+![예산 초과 경고가 있는 월별 요약과 카테고리 추가, 사용 중 삭제 차단 화면](docs/images/03-budget-summary-category.png)
+
+**내보내기, 가져오기, 저장 파일, 백업** (`export`, `import`, `backup`)
+
+![CSV 내보내기와 가져오기, 데이터 폴더의 파일 목록, 백업 화면](docs/images/04-export-import.png)
+
+### 목표 2. 모듈 구조와 계층별 책임
+
+```
+cli.py ──▶ services.py ──▶ repository.py ──▶ storage.py
+```
+
+| 계층 | 파일 | 책임 |
+|---|---|---|
+| CLI | `cli.py`, `formatters.py` | 옵션 해석, 대화형 입력, 출력 |
+| 서비스 | `services.py`, `recurring.py`, `csv_io.py` | 업무 규칙 (등록된 카테고리만 허용, 사용 중 삭제 차단 등) |
+| 저장소 | `repository.py`, `storage.py` | 파일 읽기·쓰기, 저장 순서, 원자적 교체 |
+| 모델 | `models.py`, `validators.py`, `errors.py` | 데이터 구조, 검증, 오류 타입 |
+
+### 목표 3. 제너레이터 스트리밍
+
+거래 파일은 날짜순으로 저장하고, `read_jsonl_reverse`가 파일 끝에서부터 `yield`로 한 건씩 넘깁니다. `list`는 필요한 건수만 읽고 멈춥니다.
+
+아래는 거래 10만 건을 만들어 저장소 함수로 직접 잰 결과입니다. 시간은 PC에 따라 달라집니다.
+
+![10만 건에서 최신 3건 읽기와 전체 읽기의 시간, 메모리 비교](docs/images/06-streaming.png)
+
+한계: 최신순 파일을 유지하려고 거래를 저장할 때마다 파일 전체를 다시 씁니다.
+
+### 목표 4. 데코레이터로 공통 관심사 분리
+
+예외 처리, 실행 로그, 시간 측정은 `decorators.py`에 있고, `cli.py`의 `command()`가 모든 명령에 적용합니다.
+
+```python
+HANDLERS[name] = handle_errors(log_call(measure_time(function)))
+```
+
+그래서 오류는 스택트레이스 없이 원인과 힌트로 나오고, 실행 기록과 시간은 `data/app.log`에 남습니다.
+
+![잘못된 날짜와 금액의 재입력, 사용법 오류, 실행 로그 화면](docs/images/05-errors-log.png)
+
+### 목표 5. 타입 힌트
+
+실제 코드의 서명입니다.
+
+```python
+TxType = Literal["income", "expense"]                                 # models.py
+def get(self, tx_id: str) -> Transaction | None: ...                  # repository.py
+def iter_newest(self) -> Iterator[Transaction]: ...                   # repository.py
+def handle_errors(function: Callable[P, int]) -> Callable[P, int]: ...  # decorators.py
+```
+
+- `TxType`: 타입에 `income`, `expense` 두 값만 들어간다는 것이 드러납니다.
+- `Transaction | None`: 없는 id를 호출하는 쪽에서 처리해야 함을 알립니다.
+- `Iterator`: 한 번만 순회하는 스트림이라는 뜻입니다.
+- `ParamSpec`(`P`): 데코레이터를 거쳐도 원래 함수의 인자 형식이 유지됩니다.
+
+타입 힌트는 실행 중에 강제되지 않으므로, 입력과 파일 값은 따로 검증합니다. mypy 같은 타입 검사기는 실행하지 않았습니다.
+
+### 최종 결과물과 조건
+
+| 기능 | 명령 | 상태 |
+|---|---|---|
+| 추가 / 목록 / 검색 | `add`, `list`, `search` | 완료 |
+| 월별 요약 / 예산 | `summary`, `budget` | 완료 |
+| 카테고리 / 수정 / 삭제 | `category`, `update`, `delete` | 완료 |
+| 가져오기 / 내보내기 | `import`, `export` | 완료 |
+| 보너스: 백업, 반복 내역, 표 정렬, 저장 원자성 | `backup`, `recurring` | 완료 |
+
+| 제약 | 결과 |
+|---|---|
+| 표준 라이브러리만 사용 | 충족 |
+| 저장 파일 3개 이상 | 충족 (`transactions`, `categories`, `budgets`) |
+| 옵션은 `-`, 모든 명령에 `-help` | 충족 |
+| 스택트레이스 없이 원인+힌트, 오류 시 0이 아닌 종료 코드 | 충족 |
+| Python 3.10 이상 | 3.10 문법 검사만 통과. 3.10에서의 실행은 확인하지 못함 |
+
+자동 테스트 76개가 통과합니다.
+
+![unittest 76개 통과 화면](docs/images/07-tests.png)
+
 ## 실행 방법
 
 - Python 3.10 이상, 표준 라이브러리만 사용 (설치할 패키지 없음)
