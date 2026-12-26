@@ -2,9 +2,11 @@
 import argparse
 import sys
 from collections.abc import Callable, Iterable
+from datetime import datetime
 from pathlib import Path
 from typing import Any, NoReturn, TypeVar
 
+from budget_app.backup import create_backup
 from budget_app.csv_io import export_csv, import_csv
 from budget_app.decorators import (close_logging, handle_errors, log_call, measure_time,
                                    report, setup_logging)
@@ -273,6 +275,12 @@ def import_transactions(args: argparse.Namespace) -> int:
     for message in result.errors:
         print(f"[건너뜀] {message}", file=sys.stderr)
     print(f"[완료] imported={result.imported}, skipped={result.skipped}")
+    return 0
+
+
+@command("backup")
+def backup_data(args: argparse.Namespace) -> int:
+    print(f"[완료] 백업: {create_backup(args.data_dir, datetime.now())}")
     return 0
 
 
