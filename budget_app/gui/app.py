@@ -1,0 +1,99 @@
+"""메인 창: 영역 배치, 오류 처리, 단축키, 상태 메시지."""
+import tkinter as tk
+from collections.abc import Callable
+from tkinter import messagebox, ttk
+from tkinter import font as tkfont
+from types import TracebackType
+
+from budget_app.decorators import logger
+from budget_app.errors import AppError
+from budget_app.gui.controller import Controller
+
+FONT = "맑은 고딕"
+TITLE = "용돈 기입장"
+
+
+def _style(root: tk.Tk) -> None:
+    style = ttk.Style(root)
+    style.theme_use("vista" if "vista" in style.theme_names() else "clam")
+    for name in ("TkDefaultFont", "TkTextFont", "TkHeadingFont", "TkMenuFont"):
+        tkfont.nametofont(name, root=root).configure(family=FONT, size=10)
+    line = tkfont.nametofont("TkDefaultFont", root=root).metrics("linespace")
+    style.configure("Treeview", rowheight=line + 6)
+    # vista 테마의 진행 막대는 색을 바꿀 수 없어 clam의 막대를 빌려 쓴다.
+    style.element_create("Flat.pbar", "from", "clam", "Horizontal.Progressbar.pbar")
+    for name, color in (("Under", "#2563eb"), ("Over", "#dc2626")):
+        style.layout(f"{name}.Horizontal.TProgressbar", [("Horizontal.Progressbar.trough", {
+            "sticky": "nswe",
+            "children": [("Flat.pbar", {"side": "left", "sticky": "ns"})]})])
+        style.configure(f"{name}.Horizontal.TProgressbar", background=color)
+    style.configure("Error.TLabel", foreground="#dc2626")
+
+
+class App:
+    def __init__(self, root: tk.Tk, controller: Controller) -> None:
+        self.root = root
+        self.controller = controller
+        self.status = tk.StringVar(root)
+        self.refreshers: list[Callable[[], None]] = []
+        _style(root)
+        root.report_callback_exception = self.show_error
+        root.title(f"{TITLE} - {controller.data_dir.resolve()}")
+        scale = max(1.0, root.winfo_fpixels("1i") / 96)
+        width = min(int(1100 * scale), root.winfo_screenwidth())
+        height = min(int(700 * scale), root.winfo_screenheight())
+        root.geometry(f"{width}x{height}")
+        root.minsize(min(int(960 * scale), width), min(int(600 * scale), height))
+        root.columnconfigure(0, weight=1)
+        root.rowconfigure(1, weight=1)
+        self.top = ttk.Frame(root, padding=8)
+        self.left = ttk.Frame(root, padding=(8, 0))
+        self.right = ttk.Frame(root, padding=(8, 0))
+        self.bottom = ttk.Frame(root, padding=8)
+        self.top.grid(row=0, column=0, columnspan=2, sticky="ew")
+        self.left.grid(row=1, column=0, sticky="nsew")
+        self.right.grid(row=1, column=1, sticky="ns")
+        self.bottom.grid(row=2, column=0, columnspan=2, sticky="ew")
+        ttk.Label(self.bottom, textvariable=self.status).pack(side="right")
+
+    def set_status(self, text: str) -> None:
+        self.status.set(text)
+
+    def ask(self, text: str) -> bool:
+        return bool(messagebox.askyesno(TITLE, text, default="no", parent=self.root))
+
+    def run(self, action: Callable[[], object]) -> bool:
+        """동작을 실행하고 실패하면 팝업으로 알린다. 성공 여부를 반환한다."""
+        try:
+            action()
+        except Exception as error:
+            self.show_error(type(error), error, error.__traceback__)
+            return False
+        return True
+
+    def show_error(self, exc_type: type[BaseException], exc: BaseException,
+                   tb: TracebackType | None) -> None:
+        if isinstance(exc, AppError):
+            text = f"{exc.cause}\n\n{exc.hint}"
+        elif isinstance(exc, UnicodeDecodeError):
+            text = "파일을 UTF-8로 읽을 수 없습니다.\n\n파일을 UTF-8 인코딩으로 다시 저장하세요."
+        elif isinstance(exc, OSError):
+            text = f"파일을 처리할 수 없습니다: {exc}\n\n경로, 권한, 다른 프로그램의 사용 여부를 확인하세요."
+        else:
+            logger.error("unexpected error", exc_info=(exc_type, exc, tb))
+            text = "예상하지 못한 오류가 발생했습니다. app.log를 확인하세요."
+        messagebox.showerror(TITLE, text, parent=self.root)
+
+    def refresh(self) -> None:
+        """모든 영역을 파일에서 다시 읽는다. 오류는 한 번만 알린다."""
+        first: Exception | None = None
+        for update in self.refreshers:
+            try:
+                update()
+            except Exception as error:
+                first = first or error
+        if first:
+            self.show_error(type(first), first, first.__traceback__)
+
+    def close(self) -> None:
+        self.root.destroy()
