@@ -2,10 +2,26 @@
 import argparse
 import sys
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any, NoReturn
+
+from budget_app.decorators import (close_logging, handle_errors, log_call, measure_time,
+                                   setup_logging)
+from budget_app.errors import AppError
+from budget_app.repository import init_data_dir
 
 Handler = Callable[[argparse.Namespace], int]
 HANDLERS: dict[str, Handler] = {}
+
+
+def command(name: str) -> Callable[[Handler], Handler]:
+    """핸들러에 공통 데코레이터를 적용하고 명령 이름에 등록한다."""
+
+    def register(function: Handler) -> Handler:
+        HANDLERS[name] = handle_errors(log_call(measure_time(function)))
+        return function
+
+    return register
 
 
 class BudgetParser(argparse.ArgumentParser):
@@ -102,15 +118,27 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+@handle_errors
+def _run(args: argparse.Namespace) -> int:
+    args.data_dir = Path(getattr(args, "data_dir", "data"))
+    created = init_data_dir(args.data_dir)
+    if created:
+        print(f"[안내] 데이터 파일을 만들었습니다 ({args.data_dir}): {', '.join(created)}",
+              file=sys.stderr)
+    setup_logging(args.data_dir)
+    key = " ".join(filter(None, (args.command, getattr(args, "action", None))))
+    handler = HANDLERS.get(key)
+    if handler is None:
+        raise AppError(f"아직 지원하지 않는 명령입니다: {key}", "python -m budget_app -help")
+    return handler(args)
+
+
 def main(argv: list[str] | None = None) -> int:
     try:
         args = build_parser().parse_args(argv)
     except SystemExit as exit_:
         return int(exit_.code or 0)
-    key = " ".join(filter(None, (args.command, getattr(args, "action", None))))
-    handler = HANDLERS.get(key)
-    if handler is None:
-        print(f"[오류] 아직 지원하지 않는 명령입니다: {key}", file=sys.stderr)
-        print("[힌트] python -m budget_app -help", file=sys.stderr)
-        return 1
-    return handler(args)
+    try:
+        return _run(args)
+    finally:
+        close_logging()
