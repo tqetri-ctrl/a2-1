@@ -187,6 +187,22 @@ def search_transactions(args: argparse.Namespace) -> int:
     return 0
 
 
+@command("update")
+def update_transaction(args: argparse.Namespace) -> int:
+    fields = ("date", "type", "category", "amount", "memo", "tags")
+    changes = {name: getattr(args, name) for name in fields if getattr(args, name) is not None}
+    tx = _service(args).update(args.id, changes)
+    print(f"[수정 완료] id={tx.id}")
+    return 0
+
+
+@command("delete")
+def delete_transaction(args: argparse.Namespace) -> int:
+    _service(args).delete(args.id)
+    print(f"[삭제 완료] id={args.id}")
+    return 0
+
+
 @command("category add")
 def category_add(args: argparse.Namespace) -> int:
     name = parse_name(input("카테고리명: "))

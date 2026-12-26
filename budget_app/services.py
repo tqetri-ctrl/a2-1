@@ -1,10 +1,16 @@
 """업무 규칙."""
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from dataclasses import replace as with_changes
 from itertools import islice
 
 from budget_app.errors import AppError
 from budget_app.models import SearchFilter, Transaction, TxType
 from budget_app.repository import CategoryStore, TransactionRepository
+from budget_app.validators import parse_amount, parse_date, parse_tags, parse_type
+
+
+def _not_found(tx_id: str) -> AppError:
+    return AppError(f"없는 데이터입니다: id={tx_id}", "list 명령으로 id를 확인하세요.")
 
 
 class TransactionService:
@@ -51,3 +57,22 @@ class TransactionService:
 
     def search(self, condition: SearchFilter) -> Iterator[Transaction]:
         return filter(condition.matches, self.repo.iter_newest())
+
+    def update(self, tx_id: str, changes: dict[str, str]) -> Transaction:
+        """모든 값이 검증을 통과한 뒤 한 번만 저장한다."""
+        if not changes:
+            raise AppError("수정할 항목이 없습니다.", "-date -type -category -amount -memo -tags 중 지정하세요.")
+        current = self.repo.get(tx_id)
+        if current is None:
+            raise _not_found(tx_id)
+        parsers: dict[str, Callable[[str], object]] = {
+            "date": parse_date, "type": parse_type, "amount": parse_amount, "tags": parse_tags,
+            "category": lambda text: self.require_category(text.strip()), "memo": str.strip,
+        }
+        updated = with_changes(current, **{name: parsers[name](text) for name, text in changes.items()})
+        self.repo.replace(updated)
+        return updated
+
+    def delete(self, tx_id: str) -> None:
+        if not self.repo.delete(tx_id):
+            raise _not_found(tx_id)
