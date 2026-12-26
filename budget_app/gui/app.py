@@ -9,6 +9,7 @@ from budget_app.decorators import logger
 from budget_app.errors import AppError
 from budget_app.gui.controller import Controller
 from budget_app.gui.dashboard import SearchPanel, SummaryPanel, TransactionTable
+from budget_app.gui.form import TransactionForm
 
 FONT = "맑은 고딕"
 TITLE = "용돈 기입장"
@@ -59,7 +60,32 @@ class App:
         self.summary_panel = SummaryPanel(self.top, self)
         self.search_panel = SearchPanel(self.left, self)
         self.table = TransactionTable(self.left, self)
-        self.refreshers += [self.summary_panel.refresh, self.search_panel.refresh, self.table.refresh]
+        self.form = TransactionForm(self.right, self)
+        self.refreshers += [self.summary_panel.refresh, self.search_panel.refresh,
+                            self.form.refresh_categories, self.table.refresh]
+        self.table.tree.bind("<<TreeviewSelect>>", lambda event: self.on_select())
+        self.table.tree.bind("<Double-1>", lambda event: self.form.entries["amount"].focus_set())
+
+    def on_select(self) -> None:
+        tx_id = self.table.selected_id()
+        if tx_id is None or tx_id == self.form.tx_id:
+            return
+        if not self.form.confirm_discard():
+            self.table.select(self.form.tx_id)
+            return
+
+        def load() -> None:
+            tx = self.controller.get(tx_id)
+            if tx is None:
+                raise AppError(f"없는 데이터입니다: id={tx_id}", "F5로 다시 읽어 주세요.")
+            self.form.load(tx)
+
+        if not self.run(load):
+            self.refresh()
+
+    def busy(self, on: bool) -> None:
+        self.root.configure(cursor="watch" if on else "")
+        self.root.update_idletasks()
 
     def set_status(self, text: str) -> None:
         self.status.set(text)

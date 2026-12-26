@@ -124,6 +124,9 @@ class Controller:
     def categories(self) -> list[str]:
         return self.category_store.list_all()
 
+    def in_view(self, tx: Transaction) -> bool:
+        return self.condition.matches(tx) if self.is_searching else tx.date[:7] == self.month
+
     # 거래 ---------------------------------------------------------------
     def get(self, tx_id: str) -> Transaction | None:
         return self.repo.get(tx_id)
