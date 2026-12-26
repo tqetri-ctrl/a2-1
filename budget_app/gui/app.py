@@ -9,6 +9,7 @@ from budget_app.decorators import logger
 from budget_app.errors import AppError
 from budget_app.gui.controller import Controller
 from budget_app.gui.dashboard import SearchPanel, SummaryPanel, TransactionTable
+from budget_app.gui.dialogs import BudgetDialog, CategoryDialog
 from budget_app.gui.form import TransactionForm
 
 FONT = "맑은 고딕"
@@ -82,6 +83,10 @@ class App:
         for sequence, action in self.shortcuts.items():
             root.bind(sequence, lambda event, action=action: action())
         root.protocol("WM_DELETE_WINDOW", self.close)
+        self.form.add_category_button.configure(command=lambda: CategoryDialog(self))
+        self.summary_panel.budget_button.configure(command=lambda: BudgetDialog(self))
+        for label, action in (("카테고리", lambda: CategoryDialog(self)),):
+            ttk.Button(self.bottom, text=label, command=action).pack(side="left", padx=(0, 6))
 
     def new_transaction(self) -> None:
         self.form.cancel()
@@ -138,11 +143,34 @@ class App:
         self.root.configure(cursor="watch" if on else "")
         self.root.update_idletasks()
 
+    def reload(self) -> None:
+        """작은 창에서 데이터를 바꾼 뒤: 다시 읽고, 고치지 않은 폼은 새 값으로 맞춘다."""
+        def sync() -> None:
+            form = self.form
+            if form.tx_id and not form.is_dirty():
+                tx = self.controller.get(form.tx_id)
+                if tx is None:
+                    form.new()
+                else:
+                    form.load(tx)
+            elif form.vars["category"].get() not in ("", *self.controller.categories()):
+                form.vars["category"].set("")
+
+        self.run(sync)
+        self.refresh()
+
     def set_status(self, text: str) -> None:
         self.status.set(text)
 
+    def _parent(self) -> tk.Misc:
+        """팝업이 작은 창 뒤에 숨지 않도록 지금 잡고 있는 창을 부모로 한다."""
+        try:
+            return self.root.grab_current() or self.root
+        except (KeyError, tk.TclError):
+            return self.root
+
     def ask(self, text: str) -> bool:
-        return bool(messagebox.askyesno(TITLE, text, default="no", parent=self.root))
+        return bool(messagebox.askyesno(TITLE, text, default="no", parent=self._parent()))
 
     def run(self, action: Callable[[], object]) -> bool:
         """동작을 실행하고 실패하면 팝업으로 알린다. 성공 여부를 반환한다."""
@@ -164,7 +192,7 @@ class App:
         else:
             logger.error("unexpected error", exc_info=(exc_type, exc, tb))
             text = "예상하지 못한 오류가 발생했습니다. app.log를 확인하세요."
-        messagebox.showerror(TITLE, text, parent=self.root)
+        messagebox.showerror(TITLE, text, parent=self._parent())
 
     def refresh(self) -> None:
         """모든 영역을 파일에서 다시 읽는다. 오류는 한 번만 알린다."""

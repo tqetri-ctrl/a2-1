@@ -7,11 +7,12 @@ from itertools import islice
 from pathlib import Path
 
 from budget_app.errors import AppError
-from budget_app.models import SearchFilter, Summary, Transaction
+from budget_app.models import Budget, SearchFilter, Summary, Transaction
 from budget_app.recurring import RecurringStore
 from budget_app.repository import BudgetStore, CategoryStore, TransactionRepository
 from budget_app.services import BudgetService, TransactionService
-from budget_app.validators import parse_amount, parse_date, parse_month, parse_tags, parse_type
+from budget_app.validators import (parse_amount, parse_date, parse_month, parse_name,
+                                   parse_tags, parse_type)
 
 PAGE_SIZE = 200
 
@@ -127,6 +128,24 @@ class Controller:
     def in_view(self, tx: Transaction) -> bool:
         return self.condition.matches(tx) if self.is_searching else tx.date[:7] == self.month
 
+    # 카테고리와 예산 ----------------------------------------------------
+    def add_category(self, name: str) -> None:
+        self.service.add_category(parse_name(name))
+
+    def category_usage(self, name: str) -> tuple[int, int]:
+        """(거래 수, 반복 규칙 수)."""
+        return (sum(tx.category == name for tx in self.repo.iter_oldest()),
+                sum(rule.category == name for rule in self.rule_store.list_all()))
+
+    def remove_category(self, name: str, replace: str | None = None) -> int:
+        return self.service.remove_category(name, replace)
+
+    def set_budget(self, amount_text: str) -> None:
+        self.budget_service.set_budget(self.month, parse_amount(normalize_amount(amount_text)))
+
+    def budgets(self) -> list[Budget]:
+        return self.budget_store.list_all()
+
     # 거래 ---------------------------------------------------------------
     def get(self, tx_id: str) -> Transaction | None:
         return self.repo.get(tx_id)
@@ -143,10 +162,16 @@ class Controller:
             return self.service.add(
                 parse_type(values.type), parse_date(values.date), parse_amount(amount),
                 values.category.strip(), values.memo.strip(), parse_tags(values.tags))
+        self._require(tx_id)
         return self.service.update(tx_id, {
             "date": values.date, "type": values.type, "category": values.category,
             "amount": amount, "memo": values.memo, "tags": values.tags,
         })
 
     def delete(self, tx_id: str) -> None:
+        self._require(tx_id)
         self.service.delete(tx_id)
+
+    def _require(self, tx_id: str) -> None:
+        if self.repo.get(tx_id) is None:
+            raise AppError(f"없는 데이터입니다: id={tx_id}", "F5로 다시 읽어 주세요.")
