@@ -2,10 +2,13 @@
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from itertools import islice
 from pathlib import Path
 
+from budget_app.backup import create_backup
+from budget_app.csv_io import (ImportResult, check_export_target, export_csv, export_range,
+                               import_csv)
 from budget_app.errors import AppError
 from budget_app.models import Budget, RecurringRule, SearchFilter, Summary, Transaction
 from budget_app.recurring import RecurringStore, apply_month
@@ -167,6 +170,29 @@ class Controller:
 
     def apply_rules(self) -> tuple[int, int]:
         return apply_month(self.month, self.rule_store, self.service)
+
+    # 파일 ---------------------------------------------------------------
+    def import_file(self, path: Path) -> ImportResult:
+        return import_csv(path, self.repo, self.category_store)
+
+    def export_period(self, month: str | None, date_from: str | None,
+                      date_to: str | None) -> tuple[str | None, str | None]:
+        try:
+            return export_range(month, date_from, date_to)
+        except AppError as error:  # 콘솔 옵션 이름이 없는 안내로 바꾼다.
+            raise AppError(error.cause, "시작일과 종료일을 확인하세요.") from None
+
+    def export_file(self, path: Path, month: str | None, date_from: str | None,
+                    date_to: str | None) -> int:
+        start, end = self.export_period(month, date_from, date_to)
+        try:
+            check_export_target(path, self.data_dir)
+        except AppError as error:
+            raise AppError(error.cause, "다른 파일 이름을 지정하세요.") from None
+        return export_csv(path, self.service.search(SearchFilter(date_from=start, date_to=end)))
+
+    def backup(self) -> Path:
+        return create_backup(self.data_dir, datetime.now())
 
     # 거래 ---------------------------------------------------------------
     def get(self, tx_id: str) -> Transaction | None:

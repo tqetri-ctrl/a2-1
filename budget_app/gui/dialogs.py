@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import tkinter as tk
-from tkinter import ttk
+from pathlib import Path
+from tkinter import filedialog, ttk
 from typing import TYPE_CHECKING
 
+from budget_app.csv_io import ImportResult
 from budget_app.gui.controller import FormError, FormValues
 
 if TYPE_CHECKING:
@@ -210,3 +212,79 @@ class RecurringDialog(Dialog):
 
         self.app.run(attempt)
         self.app.reload()
+
+
+CSV_TYPES = (("CSV", "*.csv"), ("모든 파일", "*.*"))
+
+
+class ImportResultDialog(Dialog):
+    def __init__(self, app: App, result: ImportResult) -> None:
+        super().__init__(app, "가져오기 결과")
+        scroll = ttk.Scrollbar(self.body, orient="vertical")
+        self.text = tk.Text(self.body, width=60, height=12, wrap="word", yscrollcommand=scroll.set)
+        scroll.configure(command=self.text.yview)
+        scroll.pack(side="right", fill="y")
+        self.text.pack(side="left", fill="both", expand=True)
+        lines = [f"imported={result.imported}, skipped={result.skipped}", *result.errors]
+        self.text.insert("1.0", "\n".join(lines))
+        self.text.configure(state="disabled")
+
+
+def import_csv_dialog(app: App) -> ImportResultDialog | None:
+    name = filedialog.askopenfilename(parent=app.root, title="가져올 CSV", filetypes=CSV_TYPES)
+    if not name:
+        return None
+    done: list[ImportResult] = []
+    app.busy(True)
+    try:
+        app.run(lambda: done.append(app.controller.import_file(Path(name))))
+    finally:
+        app.busy(False)
+    if not done:
+        return None
+    app.reload()
+    return ImportResultDialog(app, done[0])
+
+
+class ExportDialog(Dialog):
+    def __init__(self, app: App) -> None:
+        super().__init__(app, "내보내기")
+        self.mode_var = tk.StringVar(self, "month")
+        self.from_var = tk.StringVar(self)
+        self.to_var = tk.StringVar(self)
+        ttk.Radiobutton(self.body, text=f"선택한 달 ({app.controller.month})", value="month",
+                        variable=self.mode_var).grid(row=0, column=0, columnspan=4, sticky="w")
+        ttk.Radiobutton(self.body, text="기간", value="range",
+                        variable=self.mode_var).grid(row=1, column=0, columnspan=4, sticky="w")
+        for column, (label, var) in enumerate((("시작일", self.from_var), ("종료일", self.to_var))):
+            ttk.Label(self.body, text=label).grid(row=2, column=column * 2, padx=(8, 4))
+            entry = ttk.Entry(self.body, textvariable=var, width=12)
+            entry.grid(row=2, column=column * 2 + 1)
+            entry.bind("<Key>", lambda event: self.mode_var.set("range"), add="+")
+            entry.bind("<Return>", lambda event: self.export())
+        ttk.Button(self.body, text="내보내기", command=self.export).grid(
+            row=3, column=0, columnspan=4, sticky="e", pady=(10, 0))
+
+    def export(self) -> None:
+        if self.mode_var.get() == "month":
+            period = (self.app.controller.month, None, None)
+        else:
+            period = (None, self.from_var.get().strip() or None, self.to_var.get().strip() or None)
+        # 파일을 고르기 전에 기간부터 확인한다.
+        if not self.app.run(lambda: self.app.controller.export_period(*period)):
+            return
+        name = filedialog.asksaveasfilename(parent=self, title="CSV로 내보내기", filetypes=CSV_TYPES,
+                                            defaultextension=".csv", initialfile="export.csv")
+        if not name:
+            return
+
+        def write() -> None:
+            count = self.app.controller.export_file(Path(name), *period)
+            self.app.set_status(f"{Path(name).name} ({count} records)")
+
+        if self.app.run(write):
+            self.destroy()
+
+
+def backup_now(app: App) -> None:
+    app.run(lambda: app.set_status(f"백업: {app.controller.backup()}"))
