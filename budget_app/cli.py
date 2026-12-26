@@ -10,9 +10,10 @@ from budget_app.decorators import (close_logging, handle_errors, log_call, measu
 from budget_app.errors import AppError
 from budget_app.formatters import format_row
 from budget_app.models import SearchFilter, Transaction
-from budget_app.repository import CategoryStore, TransactionRepository, init_data_dir
-from budget_app.services import TransactionService
-from budget_app.validators import (parse_amount, parse_date, parse_name, parse_positive_int,
+from budget_app.repository import (BudgetStore, CategoryStore, TransactionRepository,
+                                   init_data_dir)
+from budget_app.services import BudgetService, TransactionService
+from budget_app.validators import (parse_amount, parse_date, parse_month, parse_name, parse_positive_int,
                                    parse_tags, parse_type)
 
 T = TypeVar("T")
@@ -200,6 +201,48 @@ def update_transaction(args: argparse.Namespace) -> int:
 def delete_transaction(args: argparse.Namespace) -> int:
     _service(args).delete(args.id)
     print(f"[삭제 완료] id={args.id}")
+    return 0
+
+
+def _budgets(args: argparse.Namespace) -> BudgetService:
+    return BudgetService(TransactionRepository(args.data_dir), BudgetStore(args.data_dir))
+
+
+@command("budget set")
+def budget_set(args: argparse.Namespace) -> int:
+    month, amount = parse_month(args.month), parse_amount(args.amount)
+    _budgets(args).set_budget(month, amount)
+    print(f"[저장 완료] {month} 예산 {amount}원")
+    return 0
+
+
+@command("budget list")
+def budget_list(args: argparse.Namespace) -> int:
+    budgets = BudgetStore(args.data_dir).list_all()
+    for budget in budgets:
+        print(f"{budget.month}: {budget.amount}원")
+    if not budgets:
+        print("데이터 없음")
+    return 0
+
+
+@command("summary")
+def show_summary(args: argparse.Namespace) -> int:
+    summary = _budgets(args).summarize(parse_month(args.month), parse_positive_int(args.top))
+    if summary.count:
+        print(f"총 수입: {summary.income}원")
+        print(f"총 지출: {summary.expense}원")
+        print(f"잔액: {summary.balance}원")
+    else:
+        print("데이터 없음")
+    if summary.budget is not None:
+        print(f"예산: {summary.budget}원 (사용률 {summary.usage}%)")
+    if summary.over:
+        print(f"[경고] 예산을 {summary.over}원 초과했습니다.")
+    if summary.top:
+        print(f"\n지출 TOP {len(summary.top)}")
+        for rank, (category, amount) in enumerate(summary.top, 1):
+            print(f"{rank}) {category} {amount}원")
     return 0
 
 

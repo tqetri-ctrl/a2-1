@@ -1,11 +1,12 @@
 """업무 규칙."""
+from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import replace as with_changes
 from itertools import islice
 
 from budget_app.errors import AppError
-from budget_app.models import SearchFilter, Transaction, TxType
-from budget_app.repository import CategoryStore, TransactionRepository
+from budget_app.models import Budget, SearchFilter, Summary, Transaction, TxType
+from budget_app.repository import BudgetStore, CategoryStore, TransactionRepository
 from budget_app.validators import parse_amount, parse_date, parse_tags, parse_type
 
 
@@ -76,3 +77,31 @@ class TransactionService:
     def delete(self, tx_id: str) -> None:
         if not self.repo.delete(tx_id):
             raise _not_found(tx_id)
+
+
+class BudgetService:
+    def __init__(self, repo: TransactionRepository, budgets: BudgetStore) -> None:
+        self.repo = repo
+        self.budgets = budgets
+
+    def set_budget(self, month: str, amount: int) -> None:
+        self.budgets.set(Budget(month, amount))
+
+    def summarize(self, month: str, top: int = 3) -> Summary:
+        count = income = expense = 0
+        by_category: Counter[str] = Counter()
+        for tx in self.repo.iter_newest():
+            current = tx.date[:7]
+            if current < month:  # 최신순이므로 더 과거는 볼 필요가 없다.
+                break
+            if current != month:
+                continue
+            count += 1
+            if tx.type == "income":
+                income += tx.amount
+            else:
+                expense += tx.amount
+                by_category[tx.category] += tx.amount
+        ranked = sorted(by_category.items(), key=lambda item: (-item[1], item[0]))[:top]
+        budget = self.budgets.get(month)
+        return Summary(month, count, income, expense, ranked, budget.amount if budget else None)

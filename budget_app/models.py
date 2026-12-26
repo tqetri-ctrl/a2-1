@@ -59,3 +59,25 @@ class SearchFilter:
                 and (self.type is None or tx.type == self.type)
                 and (self.query is None or self.query.casefold() in tx.memo.casefold())
                 and (self.tag is None or self.tag in tx.tags))
+
+
+@dataclass(frozen=True)
+class Summary:
+    month: str
+    count: int
+    income: int
+    expense: int
+    top: list[tuple[str, int]]
+    budget: int | None
+
+    @property
+    def balance(self) -> int:
+        return self.income - self.expense
+
+    @property
+    def usage(self) -> float | None:
+        return None if self.budget is None else round(self.expense / self.budget * 100, 1)
+
+    @property
+    def over(self) -> int:
+        return 0 if self.budget is None else max(0, self.expense - self.budget)
