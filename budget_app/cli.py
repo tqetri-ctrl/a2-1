@@ -8,7 +8,9 @@ from typing import Any, NoReturn
 from budget_app.decorators import (close_logging, handle_errors, log_call, measure_time,
                                    setup_logging)
 from budget_app.errors import AppError
-from budget_app.repository import init_data_dir
+from budget_app.repository import CategoryStore, TransactionRepository, init_data_dir
+from budget_app.services import TransactionService
+from budget_app.validators import parse_name
 
 Handler = Callable[[argparse.Namespace], int]
 HANDLERS: dict[str, Handler] = {}
@@ -116,6 +118,35 @@ def build_parser() -> argparse.ArgumentParser:
     sub = add(group, "apply", "해당 월에 반복 내역 생성")
     _option(sub, "month", "YYYY-MM", required=True)
     return parser
+
+
+def _service(args: argparse.Namespace) -> TransactionService:
+    return TransactionService(TransactionRepository(args.data_dir), CategoryStore(args.data_dir))
+
+
+@command("category add")
+def category_add(args: argparse.Namespace) -> int:
+    name = parse_name(input("카테고리명: "))
+    _service(args).add_category(name)
+    print(f"[저장 완료] category={name}")
+    return 0
+
+
+@command("category list")
+def category_list(args: argparse.Namespace) -> int:
+    for name in CategoryStore(args.data_dir).list_all():
+        print(f"- {name}")
+    return 0
+
+
+@command("category remove")
+def category_remove(args: argparse.Namespace) -> int:
+    name = parse_name(input("카테고리명: "))
+    moved = _service(args).remove_category(name, args.replace)
+    if moved:
+        print(f"거래 {moved}건을 {args.replace}(으)로 옮겼습니다.")
+    print(f"[삭제 완료] category={name}")
+    return 0
 
 
 @handle_errors

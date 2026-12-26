@@ -1,0 +1,36 @@
+"""업무 규칙."""
+from budget_app.errors import AppError
+from budget_app.repository import CategoryStore, TransactionRepository
+
+
+class TransactionService:
+    def __init__(self, repo: TransactionRepository, categories: CategoryStore) -> None:
+        self.repo = repo
+        self.categories = categories
+
+    def add_category(self, name: str) -> None:
+        if not self.categories.add(name):
+            raise AppError(f"이미 있는 카테고리입니다: {name}", "category list로 확인하세요.")
+
+    def require_category(self, name: str) -> str:
+        names = self.categories.list_all()
+        if name not in names:
+            raise AppError(f"등록되지 않은 카테고리입니다: {name}",
+                           f"등록된 목록: {', '.join(names)} / 새로 등록: category add")
+        return name
+
+    def remove_category(self, name: str, replace: str | None = None) -> int:
+        """삭제하고, replace로 옮긴 거래 수를 반환한다."""
+        self.require_category(name)
+        if replace is not None:
+            if replace == name:
+                raise AppError("대체 카테고리가 삭제 대상과 같습니다.", "다른 카테고리를 지정하세요.")
+            self.require_category(replace)
+        moved = 0
+        if self.repo.uses_category(name):
+            if replace is None:
+                raise AppError(f"사용 중인 카테고리는 삭제할 수 없습니다: {name}",
+                               "category remove -replace <대체 카테고리> 로 거래를 옮기고 삭제하세요.")
+            moved = self.repo.rename_category(name, replace)
+        self.categories.remove(name)
+        return moved
