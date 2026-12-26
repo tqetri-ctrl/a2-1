@@ -2,7 +2,7 @@
 
 파일에 저장하는 콘솔 가계부입니다. 구조와 설계 이유는 [docs/concepts.md](docs/concepts.md)에 정리했습니다.
 
-- [프로젝트 목표 달성 결과](#프로젝트-목표-달성-결과)
+- [프로젝트 목표 달성 결과](#프로젝트-목표-달성-결과) · [보너스 과제 달성 결과](#보너스-과제-달성-결과)
 - [실행 방법](#실행-방법) · [저장 파일](#저장-파일) · [명령 예시](#명령-예시) · [CSV 스키마](#csv-스키마-importexport-공통) · [테스트](#테스트)
 
 ## 프로젝트 목표 달성 결과
@@ -98,7 +98,7 @@ def handle_errors(function: Callable[P, int]) -> Callable[P, int]: ...  # decora
 | 월별 요약 / 예산 | `summary`, `budget` | 완료 |
 | 카테고리 / 수정 / 삭제 | `category`, `update`, `delete` | 완료 |
 | 가져오기 / 내보내기 | `import`, `export` | 완료 |
-| 보너스: 백업, 반복 내역, 표 정렬, 저장 원자성 | `backup`, `recurring` | 완료 |
+| [보너스 4개](#보너스-과제-달성-결과) | `backup`, `recurring` | 완료 |
 
 | 제약 | 결과 |
 |---|---|
@@ -111,6 +111,44 @@ def handle_errors(function: Callable[P, int]) -> Callable[P, int]: ...  # decora
 자동 테스트 76개가 통과합니다.
 
 ![unittest 76개 통과 화면](docs/images/07-tests.png)
+
+## 보너스 과제 달성 결과
+
+선택 과제 4개를 모두 구현했습니다.
+
+| 보너스 과제 | 결과 | 핵심 코드 | 확인 테스트 |
+|---|---|---|---|
+| 백업 | 달성 | `backup.py`의 `create_backup` | `tests/test_backup.py` |
+| 반복 내역 | 달성 | `recurring.py`의 `apply_month` | `tests/test_recurring.py` |
+| 출력 테이블 정렬 | 달성 | `formatters.py`의 `pad`, `format_row` | `tests/test_add_list.py` |
+| 저장 원자성 강화 | 달성 | `storage.py`의 `atomic_writer` | `tests/test_storage.py` |
+
+### 백업
+
+`backup`을 실행하면 `data/backups/<연월일-시분초>/`에 데이터 파일(`*.jsonl`, `meta.json`)을 복사합니다. 같은 초에 두 번 실행해도 `-1`, `-2`를 붙여 앞의 백업을 덮어쓰지 않습니다. 실행 화면은 [목표 1의 마지막 이미지](docs/images/04-export-import.png)에 있습니다.
+
+복구는 자동 명령이 없고, 백업 폴더의 파일을 저장 폴더로 복사합니다. `categories.jsonl`이 손상된 상태에서는 `backup`이 실행되지 않으므로 문제가 생기기 전에 만들어 두어야 합니다.
+
+### 반복 내역
+
+월급이나 월세를 규칙으로 등록하고 `recurring apply -month`로 해당 월에 생성합니다.
+
+![반복 규칙 등록, 목록, 같은 달 두 번 적용, 생성된 거래 화면](docs/images/08-recurring.png)
+
+- 31일로 등록한 규칙은 2024년 2월에 말일인 29일로 생성됩니다.
+- 같은 달에 다시 적용하면 `건너뜀`으로 처리해 중복되지 않습니다.
+- 거래와 규칙을 저장하는 사이에 실패해도, 거래 id를 규칙에 먼저 적어 두므로 다시 실행할 때 중복 생성하지 않습니다.
+- 규칙만 사용하는 카테고리도 삭제를 막습니다.
+
+### 출력 테이블 정렬
+
+외부 라이브러리 없이 문자열 채우기로 열을 맞춥니다. 한글처럼 두 칸을 차지하는 문자는 `unicodedata.east_asian_width`로 폭을 계산합니다. 폭을 고정했기 때문에 전체를 모으지 않고 한 줄씩 출력합니다. 그래서 고정 폭보다 긴 카테고리 이름은 그 줄의 열이 밀립니다. 정렬된 모습은 [목록 화면](docs/images/01-add-list.png)에서 볼 수 있습니다.
+
+### 저장 원자성 강화
+
+데이터 파일 저장과 CSV 내보내기는 같은 폴더의 임시 파일에 모두 쓰고 `flush`, `fsync`를 한 뒤 `os.replace`로 교체합니다. `test_failed_write_keeps_original` 테스트가 쓰기 도중 실패해도 원본이 그대로이고 임시 파일이 남지 않는 것을 확인합니다.
+
+원자성은 파일 하나 단위입니다. 여러 파일을 함께 바꾸는 작업을 하나로 묶지는 않습니다.
 
 ## 실행 방법
 
