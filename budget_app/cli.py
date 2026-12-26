@@ -1,0 +1,116 @@
+"""명령 파싱과 화면 입출력."""
+import argparse
+import sys
+from collections.abc import Callable
+from typing import Any, NoReturn
+
+Handler = Callable[[argparse.Namespace], int]
+HANDLERS: dict[str, Handler] = {}
+
+
+class BudgetParser(argparse.ArgumentParser):
+    """-help를 지원하고 사용법 오류를 원인 + 힌트로 출력하는 파서."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        kwargs["add_help"] = False
+        kwargs["allow_abbrev"] = False
+        super().__init__(*args, **kwargs)
+        self.add_argument("-h", "-help", "--help", action="help", help="사용 방법 출력")
+
+    def error(self, message: str) -> NoReturn:
+        print(f"[오류] 명령 사용법이 올바르지 않습니다: {message}", file=sys.stderr)
+        print(f"[힌트] {self.prog} -help", file=sys.stderr)
+        raise SystemExit(2)
+
+
+def _option(parser: argparse.ArgumentParser, name: str, help: str, **kwargs: Any) -> None:
+    parser.add_argument(f"-{name}", f"--{name}", help=help, **kwargs)
+
+
+def _data_dir(parser: argparse.ArgumentParser) -> None:
+    _option(parser, "data-dir", "데이터 폴더 (기본 ./data)", default=argparse.SUPPRESS)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = BudgetParser(prog="python -m budget_app", description="콘솔 가계부")
+    _data_dir(parser)
+    commands = parser.add_subparsers(dest="command", metavar="<command>", required=True)
+
+    def add(group: Any, name: str, help: str) -> argparse.ArgumentParser:
+        sub = group.add_parser(name, help=help, description=help)
+        _data_dir(sub)
+        return sub
+
+    def nested(name: str, help: str) -> Any:
+        return add(commands, name, help).add_subparsers(dest="action", metavar="<action>", required=True)
+
+    add(commands, "add", "거래 추가 (대화형)")
+
+    sub = add(commands, "list", "거래 목록 (최신순)")
+    _option(sub, "limit", "출력 건수 (기본 10)", default="10")
+
+    sub = add(commands, "search", "거래 검색")
+    _option(sub, "from", "시작일 YYYY-MM-DD", dest="date_from")
+    _option(sub, "to", "종료일 YYYY-MM-DD", dest="date_to")
+    _option(sub, "category", "카테고리")
+    _option(sub, "type", "income / expense")
+    _option(sub, "q", "메모 키워드", dest="query")
+    _option(sub, "tag", "태그")
+
+    sub = add(commands, "summary", "월별 요약")
+    _option(sub, "month", "YYYY-MM", required=True)
+    _option(sub, "top", "지출 카테고리 순위 수 (기본 3)", default="3")
+
+    sub = add(commands, "update", "거래 수정 (옵션 방식)")
+    _option(sub, "id", "거래 id", required=True)
+    for name in ("date", "type", "category", "amount", "memo", "tags"):
+        _option(sub, name, f"새 {name}")
+
+    sub = add(commands, "delete", "거래 삭제")
+    _option(sub, "id", "거래 id", required=True)
+
+    sub = add(commands, "import", "CSV 가져오기")
+    _option(sub, "from", "가져올 CSV 파일", dest="source", required=True)
+
+    sub = add(commands, "export", "CSV 내보내기 (-month 또는 -from/-to 필수)")
+    _option(sub, "out", "저장할 CSV 파일", required=True)
+    _option(sub, "month", "YYYY-MM")
+    _option(sub, "from", "시작일 YYYY-MM-DD", dest="date_from")
+    _option(sub, "to", "종료일 YYYY-MM-DD", dest="date_to")
+
+    add(commands, "backup", "데이터 백업")
+
+    group = nested("category", "카테고리 관리")
+    add(group, "add", "카테고리 추가")
+    add(group, "list", "카테고리 목록")
+    sub = add(group, "remove", "카테고리 삭제")
+    _option(sub, "replace", "사용 중일 때 옮길 카테고리")
+
+    group = nested("budget", "예산 설정/조회")
+    sub = add(group, "set", "월 예산 설정")
+    _option(sub, "month", "YYYY-MM", required=True)
+    _option(sub, "amount", "예산 금액", required=True)
+    add(group, "list", "설정한 예산 목록")
+
+    group = nested("recurring", "반복 내역")
+    add(group, "add", "반복 규칙 추가 (대화형)")
+    add(group, "list", "반복 규칙 목록")
+    sub = add(group, "remove", "반복 규칙 삭제")
+    _option(sub, "id", "규칙 id", required=True)
+    sub = add(group, "apply", "해당 월에 반복 내역 생성")
+    _option(sub, "month", "YYYY-MM", required=True)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    try:
+        args = build_parser().parse_args(argv)
+    except SystemExit as exit_:
+        return int(exit_.code or 0)
+    key = " ".join(filter(None, (args.command, getattr(args, "action", None))))
+    handler = HANDLERS.get(key)
+    if handler is None:
+        print(f"[오류] 아직 지원하지 않는 명령입니다: {key}", file=sys.stderr)
+        print("[힌트] python -m budget_app -help", file=sys.stderr)
+        return 1
+    return handler(args)
