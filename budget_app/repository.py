@@ -1,31 +1,17 @@
 """파일 저장소. 거래 파일은 (날짜, id 순번) 오름차순을 유지한다."""
 import heapq
 import json
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import asdict, replace as with_changes
 from operator import attrgetter
 from pathlib import Path
-from typing import TypeVar
 
 from budget_app.errors import AppError
 from budget_app.models import Budget, Transaction
 from budget_app.storage import Row, atomic_writer, read_jsonl, read_jsonl_reverse, write_jsonl
 
 DEFAULT_CATEGORIES = ("food", "transport", "rent", "salary", "etc")
-T = TypeVar("T")
 _sort_key = attrgetter("sort_key")
-
-
-def decode(rows: Iterable[Row], convert: Callable[[Row], T], path: Path) -> Iterator[T]:
-    """JSON 행을 객체로 바꾼다. 손으로 고쳐 필드가 틀린 행은 파일명과 함께 알린다."""
-    for row in rows:
-        try:
-            yield convert(row)
-        except (KeyError, TypeError, ValueError):
-            raise AppError(
-                f"데이터 파일의 항목이 올바르지 않습니다: {path.name} {json.dumps(row, ensure_ascii=False)}",
-                f"{path} 의 해당 줄을 고치거나 data/backups의 백업으로 복구하세요.",
-            ) from None
 
 
 class TransactionRepository:
@@ -34,21 +20,23 @@ class TransactionRepository:
         self.meta_path = data_dir / "meta.json"
 
     def iter_oldest(self) -> Iterator[Transaction]:
-        return decode(read_jsonl(self.path), Transaction.from_dict, self.path)
+        return read_jsonl(self.path, Transaction.from_dict)
 
     def iter_newest(self) -> Iterator[Transaction]:
-        return decode(read_jsonl_reverse(self.path), Transaction.from_dict, self.path)
+        return read_jsonl_reverse(self.path, Transaction.from_dict)
 
     def reserve_ids(self, count: int) -> list[str]:
         """번호를 먼저 확정해, 저장에 실패해도 번호가 재사용되지 않게 한다."""
-        start = self._next_seq()
+        # meta.json이 뒤처져도(손으로 고침, 백업 복구) 파일에 있는 번호는 다시 쓰지 않는다.
+        highest = max((tx.sort_key[1] for tx in self.iter_oldest()), default=0)
+        start = max(self._next_seq(), highest + 1)
         with atomic_writer(self.meta_path) as file:
             json.dump({"next_seq": start + count}, file)
         return [f"TX-{number:06d}" for number in range(start, start + count)]
 
     def _next_seq(self) -> int:
         if not self.meta_path.exists():
-            return max((tx.sort_key[1] for tx in self.iter_oldest()), default=0) + 1
+            return 1
         try:
             return int(json.loads(self.meta_path.read_text(encoding="utf-8"))["next_seq"])
         except (KeyError, TypeError, ValueError):
@@ -107,7 +95,7 @@ class CategoryStore:
         self.path = data_dir / "categories.jsonl"
 
     def list_all(self) -> list[str]:
-        return list(decode(read_jsonl(self.path), lambda row: str(row["name"]), self.path))
+        return list(read_jsonl(self.path, lambda row: str(row["name"])))
 
     def exists(self, name: str) -> bool:
         return name in self.list_all()
@@ -135,12 +123,7 @@ class BudgetStore:
         self.path = data_dir / "budgets.jsonl"
 
     def list_all(self) -> list[Budget]:
-        def convert(row: Row) -> Budget:
-            if type(row["amount"]) is not int:
-                raise ValueError
-            return Budget(str(row["month"]), row["amount"])
-
-        return sorted(decode(read_jsonl(self.path), convert, self.path), key=attrgetter("month"))
+        return sorted(read_jsonl(self.path, Budget.from_dict), key=attrgetter("month"))
 
     def get(self, month: str) -> Budget | None:
         return next((budget for budget in self.list_all() if budget.month == month), None)

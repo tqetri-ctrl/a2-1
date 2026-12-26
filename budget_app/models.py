@@ -1,8 +1,20 @@
 """데이터 구조."""
 from dataclasses import asdict, dataclass
+from datetime import date
 from typing import Literal
 
 TxType = Literal["income", "expense"]
+
+
+def _require(condition: bool) -> None:
+    if not condition:
+        raise ValueError("필드 형식 오류")
+
+
+def _check_entry(type_: object, amount: object, texts: tuple, tags: object) -> None:
+    """거래와 반복 규칙의 공통 필드 검사."""
+    _require(type_ in ("income", "expense") and type(amount) is int and amount > 0
+             and isinstance(tags, list) and all(isinstance(text, str) for text in (*texts, *tags)))
 
 
 @dataclass(frozen=True)
@@ -25,12 +37,11 @@ class Transaction:
 
     @classmethod
     def from_dict(cls, data: dict) -> "Transaction":
-        """필드가 없거나 형식이 다르면 KeyError/TypeError/ValueError."""
-        tx = cls(**{**data, "tags": tuple(data.get("tags", ()))})
-        text = (tx.id, tx.date, tx.category, tx.memo, *tx.tags)
-        if (tx.type not in ("income", "expense") or type(tx.amount) is not int
-                or not all(isinstance(value, str) for value in text)):
-            raise ValueError("필드 형식 오류")
+        """필드가 없거나 형식·값이 잘못되면 KeyError/TypeError/ValueError."""
+        tags = data.get("tags", [])
+        tx = cls(**{**data, "tags": tuple(tags)})
+        _check_entry(tx.type, tx.amount, (tx.id, tx.date, tx.category, tx.memo), tags)
+        _require(date.fromisoformat(tx.date).isoformat() == tx.date)
         tx.sort_key  # id 형식 확인
         return tx
 
@@ -39,6 +50,13 @@ class Transaction:
 class Budget:
     month: str
     amount: int
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "Budget":
+        budget = cls(**data)
+        _require(type(budget.amount) is int and budget.amount > 0 and isinstance(budget.month, str))
+        _require(date.fromisoformat(f"{budget.month}-01").isoformat()[:7] == budget.month)
+        return budget
 
 
 @dataclass(frozen=True)
@@ -95,13 +113,14 @@ class RecurringRule:
     memo: str = ""
     tags: tuple[str, ...] = ()
     applied: tuple[str, ...] = ()
+    pending: tuple[str, ...] = ()  # 생성 중인 (달, 거래 id). 중간에 실패해도 중복 생성하지 않게 한다.
 
     @classmethod
     def from_dict(cls, data: dict) -> "RecurringRule":
-        rule = cls(**{**data, "tags": tuple(data.get("tags", ())),
-                      "applied": tuple(data.get("applied", ()))})
-        if (rule.type not in ("income", "expense") or type(rule.day) is not int
-                or not 1 <= rule.day <= 31 or type(rule.amount) is not int):
-            raise ValueError("필드 형식 오류")
+        tags, applied = data.get("tags", []), data.get("applied", [])
+        pending = data.get("pending", [])
+        rule = cls(**{**data, "tags": tuple(tags), "applied": tuple(applied), "pending": tuple(pending)})
+        _check_entry(rule.type, rule.amount, (rule.id, rule.category, rule.memo, *applied, *pending), tags)
+        _require(type(rule.day) is int and 1 <= rule.day <= 31 and len(rule.pending) in (0, 2))
         int(rule.id.removeprefix("RC-"))
         return rule

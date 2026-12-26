@@ -41,7 +41,7 @@ def import_csv(path: Path, repo: TransactionRepository, categories: CategoryStor
     valid: list[dict] = []
     try:
         with path.open(encoding="utf-8-sig", newline="") as file:
-            reader = csv.DictReader(file, restval="")
+            reader = csv.DictReader(file, restval="", strict=True)
             missing = [name for name in REQUIRED_COLUMNS if name not in (reader.fieldnames or [])]
             if missing:
                 raise AppError(f"CSV 헤더에 필수 열이 없습니다: {', '.join(missing)}",

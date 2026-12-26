@@ -57,9 +57,9 @@ class TransactionService:
         return moved
 
     def add(self, type: TxType, date: str, amount: int, category: str, memo: str = "",
-            tags: tuple[str, ...] = ()) -> Transaction:
+            tags: tuple[str, ...] = (), tx_id: str | None = None) -> Transaction:
         self.require_category(category)
-        tx = Transaction(self.repo.reserve_ids(1)[0], type, date, amount, category, memo, tags)
+        tx = Transaction(tx_id or self.repo.reserve_ids(1)[0], type, date, amount, category, memo, tags)
         self.repo.add_many([tx])
         return tx
 
@@ -102,8 +102,6 @@ class BudgetService:
         by_category: Counter[str] = Counter()
         for tx in self.repo.iter_newest():
             current = tx.date[:7]
-            if current < month:  # 최신순이므로 더 과거는 볼 필요가 없다.
-                break
             if current != month:
                 continue
             count += 1

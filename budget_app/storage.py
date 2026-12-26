@@ -2,37 +2,43 @@
 import json
 import os
 import tempfile
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TextIO
+from typing import Any, TextIO
 
 from budget_app.errors import AppError
 
 Row = dict[str, object]
 
 
-def _parse(line: str, path: Path, where: str) -> Row:
-    try:
-        row = json.loads(line)
-        if not isinstance(row, dict):
-            raise ValueError
-    except ValueError:
-        raise AppError(
-            f"데이터 파일이 손상되었습니다: {path.name} {where}",
-            f"{path} 의 해당 줄을 고치거나 data/backups의 백업으로 복구하세요.",
-        ) from None
-    return row
+# 잘못된 JSON·인코딩·필드 값이 일으키는 예외 (UnicodeDecodeError는 ValueError의 하위)
+_BAD_LINE = (ValueError, KeyError, TypeError, AttributeError)
 
 
-def read_jsonl(path: Path) -> Iterator[Row]:
-    """앞에서부터 한 줄씩 읽는다."""
+def _parse(raw: bytes, convert: Callable[[Row], Any] | None) -> Any:
+    row = json.loads(raw.decode("utf-8-sig"))
+    if not isinstance(row, dict):
+        raise ValueError
+    return row if convert is None else convert(row)
+
+
+def read_jsonl(path: Path, convert: Callable[[Row], Any] | None = None) -> Iterator[Any]:
+    """앞에서부터 한 줄씩 읽는다. convert로 행을 객체로 바꾸며, 잘못된 줄은 행 번호를 알린다."""
     if not path.exists():
         return
-    with path.open(encoding="utf-8-sig") as file:
-        for number, line in enumerate(file, 1):
-            if line.strip():
-                yield _parse(line, path, f"{number}행")
+    with path.open("rb") as file:
+        for number, raw in enumerate(file, 1):
+            if not raw.strip():
+                continue
+            try:
+                yield _parse(raw, convert)
+            except _BAD_LINE:
+                shown = raw.decode("utf-8", "replace").strip()[:200]
+                raise AppError(
+                    f"데이터 파일이 손상되었습니다: {path.name} {number}행: {shown}",
+                    f"{path} 의 {number}행을 고치거나 {path.parent / 'backups'} 의 백업으로 복구하세요.",
+                ) from None
 
 
 def _reverse_lines(path: Path, block_size: int) -> Iterator[bytes]:
@@ -49,13 +55,21 @@ def _reverse_lines(path: Path, block_size: int) -> Iterator[bytes]:
         yield tail
 
 
-def read_jsonl_reverse(path: Path, block_size: int = 4096) -> Iterator[Row]:
+def read_jsonl_reverse(path: Path, convert: Callable[[Row], Any] | None = None,
+                       block_size: int = 4096) -> Iterator[Any]:
     """끝에서부터 한 줄씩 읽는다. 완성된 줄만 디코딩해 한글이 깨지지 않는다."""
     if not path.exists():
         return
     for raw in _reverse_lines(path, block_size):
-        if raw.strip():
-            yield _parse(raw.decode("utf-8-sig"), path, "(끝에서 읽는 중)")
+        if not raw.strip():
+            continue
+        try:
+            item = _parse(raw, convert)
+        except _BAD_LINE:
+            for _ in read_jsonl(path, convert):  # 앞에서 다시 읽어 행 번호와 함께 알린다.
+                pass
+            raise
+        yield item
 
 
 @contextmanager

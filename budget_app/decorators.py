@@ -1,4 +1,5 @@
 """공통 관심사: 예외 처리, 실행 로그, 실행 시간 측정."""
+import contextlib
 import functools
 import logging
 import sys
@@ -10,6 +11,7 @@ from typing import ParamSpec
 from budget_app.errors import AppError
 
 P = ParamSpec("P")
+logging.raiseExceptions = False  # 로그 쓰기 실패가 스택트레이스로 출력되지 않게 한다.
 logger = logging.getLogger("budget_app")
 logger.propagate = False
 logger.setLevel(logging.INFO)
@@ -27,7 +29,8 @@ def close_logging() -> None:
     for handler in logger.handlers[:]:
         if isinstance(handler, logging.FileHandler):
             logger.removeHandler(handler)
-            handler.close()
+            with contextlib.suppress(OSError):  # 로그를 못 써도 명령 결과는 유지한다.
+                handler.close()
 
 
 def report(cause: str, hint: str) -> int:

@@ -11,7 +11,7 @@
 | 수정 | 옛 항목을 뺀 흐름에 새 항목을 병합해 재작성 | `replace` |
 | 삭제 | 해당 id를 뺀 흐름으로 재작성 | `delete` |
 | 검색 | 최신순 흐름에 조건 필터 | `SearchFilter.matches`, `TransactionService.search` |
-| 요약 | 한 번 순회하며 누적, 대상 월보다 과거가 나오면 중단 | `BudgetService.summarize` |
+| 요약 | 전체를 한 번 순회하며 대상 월만 누적 (손으로 고친 파일의 순서가 어긋나도 합계가 맞음) | `BudgetService.summarize` |
 | 입출력 | 검색 흐름을 CSV로 쓰기, 검증을 통과한 행을 한 번에 병합 | `csv_io.py` |
 
 모든 쓰기는 `atomic_writer`(`storage.py`)를 거칩니다. 임시 파일에 쓰고 `flush`와 `fsync` 후 `os.replace`로 교체하므로, 도중에 실패하면 원본이 그대로 남습니다.

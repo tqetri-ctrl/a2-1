@@ -131,7 +131,7 @@ python -m budget_app recurring apply -month 2024-02
 python -m budget_app recurring remove -id RC-0001
 ```
 
-`apply`는 같은 규칙을 같은 달에 한 번만 생성합니다. 31일처럼 그 달에 없는 날짜는 말일로 넣습니다. 백업을 복구하려면 `backups/<시각>/`의 파일을 저장 폴더로 복사합니다.
+`apply`는 같은 규칙을 같은 달에 한 번만 생성하며, 도중에 실패했다면 다시 실행해도 중복되지 않습니다. 31일처럼 그 달에 없는 날짜는 말일로 넣습니다. 백업을 복구하려면 `backups/<시각>/`의 파일을 저장 폴더로 복사합니다.
 
 ## CSV 스키마 (import/export 공통)
 
