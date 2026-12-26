@@ -157,6 +157,7 @@ class TransactionTable:
             self.tree.heading(name, text=title)
             self.tree.column(name, width=int(width * scale), anchor=anchor, stretch=name == "memo")
         self.tree.tag_configure("income", foreground="#1d4ed8")
+        self.menu = tk.Menu(self.tree, tearoff=False)
         scroll = ttk.Scrollbar(body, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll.set)
         scroll.pack(side="right", fill="y")
@@ -190,6 +191,8 @@ class TransactionTable:
             self.tree.insert("", "end", iid=tx.id, values=values, tags=(tx.type,))
         if selected:
             self.select(selected)
+        elif self.tree.get_children():  # 키보드로 표에 들어왔을 때 ↑↓가 바로 동작하게 한다.
+            self.tree.focus(self.tree.get_children()[0])
         scope = "전체 기간" if self.app.controller.is_searching else self.app.controller.month
         more = "+" if page.has_more else ""
         self.count_var.set(f"{len(page.rows)}건{more} 표시 · {scope}")

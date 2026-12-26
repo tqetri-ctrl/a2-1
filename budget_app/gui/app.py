@@ -65,6 +65,57 @@ class App:
                             self.form.refresh_categories, self.table.refresh]
         self.table.tree.bind("<<TreeviewSelect>>", lambda event: self.on_select())
         self.table.tree.bind("<Double-1>", lambda event: self.form.entries["amount"].focus_set())
+        self.table.tree.bind("<Delete>", lambda event: self.delete_selected())
+        self.table.tree.bind("<Button-3>", self.context_menu)
+        for label, action in (("수정", self.edit_selected), ("삭제", self.delete_selected),
+                              ("같은 내용으로 새로 입력", self.copy_selected)):
+            self.table.menu.add_command(label=label, command=action)
+        self.shortcuts: dict[str, Callable[[], object]] = {
+            "<Control-n>": self.new_transaction,
+            "<Control-s>": self.form.save,
+            "<Control-f>": self.search_panel.first_entry.focus_set,
+            "<Escape>": self.form.cancel,
+            "<Alt-Left>": lambda: self.summary_panel.shift(-1),
+            "<Alt-Right>": lambda: self.summary_panel.shift(1),
+            "<F5>": self.refresh,
+        }
+        for sequence, action in self.shortcuts.items():
+            root.bind(sequence, lambda event, action=action: action())
+        root.protocol("WM_DELETE_WINDOW", self.close)
+
+    def new_transaction(self) -> None:
+        self.form.cancel()
+        self.form.entries["date"].focus_set()
+
+    def edit_selected(self) -> None:
+        self.on_select()
+        self.form.entries["amount"].focus_set()
+
+    def delete_selected(self) -> None:
+        if self.table.selected_id() and self.table.selected_id() == self.form.tx_id:
+            self.form.delete()
+
+    def copy_selected(self) -> None:
+        tx_id = self.table.selected_id()
+        if tx_id is None:
+            return
+
+        def copy() -> None:
+            tx = self.controller.get(tx_id)
+            if tx is not None:
+                self.form.copy_from(tx)
+                self.table.select(None)
+
+        self.run(copy)
+
+    def context_menu(self, event: tk.Event) -> None:
+        row = self.table.tree.identify_row(event.y)
+        if not row:
+            return
+        self.table.select(row)
+        self.on_select()
+        if self.table.selected_id() == row:  # 변경 버리기를 거절하면 메뉴를 열지 않는다.
+            self.table.menu.tk_popup(event.x_root, event.y_root)
 
     def on_select(self) -> None:
         tx_id = self.table.selected_id()
@@ -127,4 +178,5 @@ class App:
             self.show_error(type(first), first, first.__traceback__)
 
     def close(self) -> None:
-        self.root.destroy()
+        if self.form.confirm_discard():
+            self.root.destroy()
