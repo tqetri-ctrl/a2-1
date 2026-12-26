@@ -1,5 +1,9 @@
 """업무 규칙."""
+from collections.abc import Iterator
+from itertools import islice
+
 from budget_app.errors import AppError
+from budget_app.models import Transaction, TxType
 from budget_app.repository import CategoryStore, TransactionRepository
 
 
@@ -34,3 +38,13 @@ class TransactionService:
             moved = self.repo.rename_category(name, replace)
         self.categories.remove(name)
         return moved
+
+    def add(self, type: TxType, date: str, amount: int, category: str, memo: str = "",
+            tags: tuple[str, ...] = ()) -> Transaction:
+        self.require_category(category)
+        tx = Transaction(self.repo.reserve_ids(1)[0], type, date, amount, category, memo, tags)
+        self.repo.add_many([tx])
+        return tx
+
+    def recent(self, limit: int) -> Iterator[Transaction]:
+        return islice(self.repo.iter_newest(), limit)

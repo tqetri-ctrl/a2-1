@@ -1,17 +1,21 @@
 """명령 파싱과 화면 입출력."""
 import argparse
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any, NoReturn, TypeVar
 
 from budget_app.decorators import (close_logging, handle_errors, log_call, measure_time,
-                                   setup_logging)
+                                   report, setup_logging)
 from budget_app.errors import AppError
+from budget_app.formatters import format_row
+from budget_app.models import Transaction
 from budget_app.repository import CategoryStore, TransactionRepository, init_data_dir
 from budget_app.services import TransactionService
-from budget_app.validators import parse_name
+from budget_app.validators import (parse_amount, parse_date, parse_name, parse_positive_int,
+                                   parse_tags, parse_type)
 
+T = TypeVar("T")
 Handler = Callable[[argparse.Namespace], int]
 HANDLERS: dict[str, Handler] = {}
 
@@ -124,6 +128,45 @@ def _service(args: argparse.Namespace) -> TransactionService:
     return TransactionService(TransactionRepository(args.data_dir), CategoryStore(args.data_dir))
 
 
+def prompt_until(label: str, parse: Callable[[str], T]) -> T:
+    """올바른 값이 들어올 때까지 같은 항목을 다시 묻는다."""
+    while True:
+        try:
+            return parse(input(label))
+        except AppError as error:
+            report(error.cause, error.hint)
+
+
+def _print_rows(transactions: Iterable[Transaction]) -> None:
+    empty = True
+    for tx in transactions:
+        empty = False
+        print(format_row(tx))
+    if empty:
+        print("데이터 없음")
+
+
+@command("add")
+def add_transaction(args: argparse.Namespace) -> int:
+    service = _service(args)
+    tx = service.add(
+        date=prompt_until("날짜(YYYY-MM-DD): ", parse_date),
+        type=prompt_until("타입(income/expense): ", parse_type),
+        category=prompt_until("카테고리: ", lambda text: service.require_category(text.strip())),
+        amount=prompt_until("금액(양수): ", parse_amount),
+        memo=input("메모(선택): ").strip(),
+        tags=parse_tags(input("태그(쉼표로 구분, 없으면 엔터): ")),
+    )
+    print(f"[저장 완료] id={tx.id}")
+    return 0
+
+
+@command("list")
+def list_transactions(args: argparse.Namespace) -> int:
+    _print_rows(_service(args).recent(parse_positive_int(args.limit)))
+    return 0
+
+
 @command("category add")
 def category_add(args: argparse.Namespace) -> int:
     name = parse_name(input("카테고리명: "))
@@ -164,7 +207,16 @@ def _run(args: argparse.Namespace) -> int:
     return handler(args)
 
 
+def _tolerate_unencodable() -> None:
+    """콘솔이 표현하지 못하는 문자는 대체 문자로 출력한다."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure:
+            reconfigure(errors="replace")
+
+
 def main(argv: list[str] | None = None) -> int:
+    _tolerate_unencodable()
     try:
         args = build_parser().parse_args(argv)
     except SystemExit as exit_:
