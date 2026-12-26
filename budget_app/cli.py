@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, NoReturn, TypeVar
 
 from budget_app.backup import create_backup
-from budget_app.csv_io import export_csv, import_csv
+from budget_app.csv_io import check_export_target, export_csv, export_range, import_csv
 from budget_app.decorators import (close_logging, handle_errors, log_call, measure_time,
                                    report, setup_logging)
 from budget_app.errors import AppError
@@ -17,7 +17,7 @@ from budget_app.recurring import RecurringStore, apply_month
 from budget_app.repository import (BudgetStore, CategoryStore, TransactionRepository,
                                    init_data_dir)
 from budget_app.services import BudgetService, TransactionService
-from budget_app.validators import (parse_amount, parse_date, parse_month, parse_name, parse_positive_int,
+from budget_app.validators import (parse_amount, parse_date, parse_day, parse_month, parse_name, parse_positive_int,
                                    parse_tags, parse_type)
 
 T = TypeVar("T")
@@ -253,18 +253,9 @@ def show_summary(args: argparse.Namespace) -> int:
 
 @command("export")
 def export_transactions(args: argparse.Namespace) -> int:
-    if args.month is None and args.date_from is None and args.date_to is None:
-        raise AppError("내보낼 기간 조건이 없습니다.", "-month YYYY-MM 또는 -from/-to 를 지정하세요.")
-    start, end = _date_range(args)
-    if args.month is not None:
-        month = parse_month(args.month)
-        start = max(filter(None, (start, f"{month}-01")))
-        end = min(filter(None, (end, f"{month}-31")))
+    start, end = export_range(args.month, args.date_from, args.date_to)
     path = Path(args.out)
-    target, data_dir = path.resolve(), args.data_dir.resolve()
-    if data_dir in target.parents and (target.suffix.lower() == ".jsonl"
-                                       or target.name.lower() == "meta.json"):
-        raise AppError("데이터 파일에는 내보낼 수 없습니다.", "-out 에 다른 파일 이름을 지정하세요.")
+    check_export_target(path, args.data_dir)
     count = export_csv(path, _service(args).search(SearchFilter(date_from=start, date_to=end)))
     print(f"[완료] {args.out} ({count} records)")
     return 0
@@ -286,18 +277,12 @@ def backup_data(args: argparse.Namespace) -> int:
     return 0
 
 
-def _parse_day(text: str) -> int:
-    if not text.strip().isdecimal() or not 1 <= int(text) <= 31:
-        raise AppError("일자는 1~31이어야 합니다.", "예: 25")
-    return int(text)
-
-
 @command("recurring add")
 def recurring_add(args: argparse.Namespace) -> int:
     service = _service(args)
     rule = RecurringStore(args.data_dir).add(
         type=prompt_until("타입(income/expense): ", parse_type),
-        day=prompt_until("매월 며칠(1-31): ", _parse_day),
+        day=prompt_until("매월 며칠(1-31): ", parse_day),
         amount=prompt_until("금액(양수): ", parse_amount),
         category=prompt_until("카테고리: ", lambda text: service.require_category(text.strip())),
         memo=input("메모(선택): ").strip(),

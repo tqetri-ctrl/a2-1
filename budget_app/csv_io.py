@@ -8,7 +8,8 @@ from budget_app.errors import AppError
 from budget_app.models import Transaction
 from budget_app.repository import CategoryStore, TransactionRepository
 from budget_app.storage import atomic_writer
-from budget_app.validators import parse_amount, parse_date, parse_tags, parse_type
+from budget_app.validators import (parse_amount, parse_date, parse_month, parse_tags,
+                                   parse_type)
 
 CSV_COLUMNS = ("date", "type", "category", "amount", "memo", "tags")
 REQUIRED_COLUMNS = CSV_COLUMNS[:4]
@@ -19,6 +20,30 @@ class ImportResult:
     imported: int = 0
     skipped: int = 0
     errors: list[str] = field(default_factory=list)
+
+
+def export_range(month: str | None, date_from: str | None,
+                 date_to: str | None) -> tuple[str | None, str | None]:
+    """내보내기 기간 (시작일, 종료일). 조건이 하나도 없으면 AppError. 함께 주면 모두 적용한다."""
+    if month is None and date_from is None and date_to is None:
+        raise AppError("내보낼 기간 조건이 없습니다.", "-month YYYY-MM 또는 -from/-to 를 지정하세요.")
+    start = None if date_from is None else parse_date(date_from)
+    end = None if date_to is None else parse_date(date_to)
+    if start and end and start > end:
+        raise AppError("시작일이 종료일보다 늦습니다.", "-from 에 더 이른 날짜를 지정하세요.")
+    if month is not None:
+        month = parse_month(month)
+        start = max(filter(None, (start, f"{month}-01")))
+        end = min(filter(None, (end, f"{month}-31")))
+    return start, end
+
+
+def check_export_target(path: Path, data_dir: Path) -> None:
+    """데이터 파일을 CSV로 덮어쓰지 않게 한다."""
+    target, folder = path.resolve(), data_dir.resolve()
+    if folder in target.parents and (target.suffix.lower() == ".jsonl"
+                                     or target.name.lower() == "meta.json"):
+        raise AppError("데이터 파일에는 내보낼 수 없습니다.", "-out 에 다른 파일 이름을 지정하세요.")
 
 
 def export_csv(path: Path, rows: Iterable[Transaction]) -> int:
