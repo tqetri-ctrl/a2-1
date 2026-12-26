@@ -261,7 +261,8 @@ class ExportDialog(Dialog):
             ttk.Label(self.body, text=label).grid(row=2, column=column * 2, padx=(8, 4))
             entry = ttk.Entry(self.body, textvariable=var, width=12)
             entry.grid(row=2, column=column * 2 + 1)
-            entry.bind("<Key>", lambda event: self.mode_var.set("range"), add="+")
+            # 키가 아니라 내용 변경을 본다. Tab이나 Esc가 방식을 바꾸지 않게 한다.
+            var.trace_add("write", lambda *_: self.mode_var.set("range"))
             entry.bind("<Return>", lambda event: self.export())
         ttk.Button(self.body, text="내보내기", command=self.export).grid(
             row=3, column=0, columnspan=4, sticky="e", pady=(10, 0))

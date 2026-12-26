@@ -40,6 +40,7 @@ class App:
         self.controller = controller
         self.status = tk.StringVar(root)
         self.refreshers: list[Callable[[], None]] = []
+        self._selecting = False
         _style(root)
         root.report_callback_exception = self.show_error
         root.title(f"{TITLE} - {controller.data_dir.resolve()}")
@@ -79,11 +80,12 @@ class App:
             "<Escape>": self.form.cancel,
             "<Alt-Left>": lambda: self.summary_panel.shift(-1),
             "<Alt-Right>": lambda: self.summary_panel.shift(1),
-            "<F5>": self.refresh,
+            "<F5>": self.reload,
         }
         for sequence, action in self.shortcuts.items():
             root.bind(sequence, lambda event, action=action: action())
         root.protocol("WM_DELETE_WINDOW", self.close)
+        root.bind("<FocusIn>", lambda event: self.roll_date())  # 날짜가 바뀐 뒤 돌아온 경우
         self.form.add_category_button.configure(command=lambda: CategoryDialog(self))
         self.summary_panel.budget_button.configure(command=lambda: BudgetDialog(self))
         for label, action in (("카테고리", lambda: CategoryDialog(self)),
@@ -128,21 +130,38 @@ class App:
             self.table.menu.tk_popup(event.x_root, event.y_root)
 
     def on_select(self) -> None:
+        # 확인 창이 떠 있는 동안 대기하던 선택 이벤트가 다시 들어오는 것을 막는다.
+        if self._selecting:
+            return
+        self._selecting = True
+        try:
+            self._load_selected()
+        finally:
+            self._selecting = False
+
+    def _load_selected(self) -> None:
         tx_id = self.table.selected_id()
         if tx_id is None or tx_id == self.form.tx_id:
             return
         if not self.form.confirm_discard():
             self.table.select(self.form.tx_id)
             return
-
-        def load() -> None:
+        try:
             tx = self.controller.get(tx_id)
-            if tx is None:
-                raise AppError(f"없는 데이터입니다: id={tx_id}", "F5로 다시 읽어 주세요.")
-            self.form.load(tx)
-
-        if not self.run(load):
+        except Exception as error:  # 다시 읽으면 같은 행이 또 선택되어 반복되므로 표를 비운다.
+            self.table.clear()
+            self.show_error(type(error), error, error.__traceback__)
+            return
+        if tx is None:
+            self.table.select(self.form.tx_id)
+            missing = AppError(f"없는 데이터입니다: id={tx_id}", "F5로 다시 읽어 주세요.")
+            self.show_error(AppError, missing, None)
             self.refresh()
+            return
+        self.form.load(tx)
+
+    def roll_date(self) -> None:
+        self.form.roll_date()
 
     def busy(self, on: bool) -> None:
         self.root.configure(cursor="watch" if on else "")
@@ -161,8 +180,12 @@ class App:
             elif form.vars["category"].get() not in ("", *self.controller.categories()):
                 form.vars["category"].set("")
 
-        self.run(sync)
-        self.refresh()
+        failure: Exception | None = None
+        try:
+            sync()
+        except Exception as error:
+            failure = error
+        self.refresh(failure)
 
     def set_status(self, text: str) -> None:
         self.status.set(text)
@@ -199,15 +222,16 @@ class App:
             text = "예상하지 못한 오류가 발생했습니다. app.log를 확인하세요."
         messagebox.showerror(TITLE, text, parent=self._parent())
 
-    def refresh(self) -> None:
-        """모든 영역을 파일에서 다시 읽는다. 오류는 한 번만 알린다."""
-        first: Exception | None = None
+    def refresh(self, failure: Exception | None = None) -> None:
+        """모든 영역을 파일에서 다시 읽는다. 오류는 한 번만 알리고 표를 비운다."""
+        first = failure
         for update in self.refreshers:
             try:
                 update()
             except Exception as error:
                 first = first or error
         if first:
+            self.table.clear()
             self.show_error(type(first), first, first.__traceback__)
 
     def close(self) -> None:

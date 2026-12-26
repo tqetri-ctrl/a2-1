@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from itertools import islice
 from pathlib import Path
+from typing import TypeVar
 
 from budget_app.backup import create_backup
 from budget_app.csv_io import (ImportResult, check_export_target, export_csv, export_range,
@@ -18,6 +19,7 @@ from budget_app.validators import (parse_amount, parse_date, parse_day, parse_mo
                                    parse_name, parse_tags, parse_type)
 
 PAGE_SIZE = 200
+T = TypeVar("T")
 
 
 @dataclass(frozen=True)
@@ -72,11 +74,19 @@ def check_fields(checks: dict[str, Callable[[], object]]) -> None:
         raise FormError(errors)
 
 
+def screen_hint(action: Callable[[], T], hint: str, cause: str | None = None) -> T:
+    """콘솔 명령이 섞인 안내를 화면에 맞는 문구로 바꾼다."""
+    try:
+        return action()
+    except AppError as error:
+        raise AppError(cause or error.cause, hint) from None
+
+
 class Controller:
-    def __init__(self, data_dir: Path, today: date) -> None:
+    def __init__(self, data_dir: Path, clock: Callable[[], date] = date.today) -> None:
         self.data_dir = data_dir
-        self.today = today
-        self.month = today.strftime("%Y-%m")
+        self.clock = clock
+        self.month = self.today.strftime("%Y-%m")
         self.condition = SearchFilter()
         self.limit = PAGE_SIZE
         self.repo = TransactionRepository(data_dir)
@@ -85,6 +95,10 @@ class Controller:
         self.budget_store = BudgetStore(data_dir)
         self.service = TransactionService(self.repo, self.category_store, self.rule_store)
         self.budget_service = BudgetService(self.repo, self.budget_store)
+
+    @property
+    def today(self) -> date:
+        return self.clock()
 
     # 보기 ---------------------------------------------------------------
     @property
@@ -141,7 +155,8 @@ class Controller:
 
     # 카테고리와 예산 ----------------------------------------------------
     def add_category(self, name: str) -> None:
-        self.service.add_category(parse_name(name))
+        value = parse_name(name)
+        screen_hint(lambda: self.service.add_category(value), "목록에서 확인하세요.")
 
     def category_usage(self, name: str) -> tuple[int, int]:
         """(거래 수, 반복 규칙 수)."""
@@ -165,7 +180,7 @@ class Controller:
         check_fields({
             "day": lambda: parse_day(day),
             "type": lambda: parse_type(values.type),
-            "category": lambda: self.service.require_category(values.category.strip()),
+            "category": lambda: self._check_category(values.category),
             "amount": lambda: parse_screen_amount(values.amount),
         })
         return self.rule_store.add(parse_type(values.type), parse_day(day), parse_screen_amount(values.amount),
@@ -180,6 +195,8 @@ class Controller:
 
     # 파일 ---------------------------------------------------------------
     def import_file(self, path: Path) -> ImportResult:
+        if not path.is_file():
+            raise AppError(f"파일을 찾을 수 없습니다: {path}", "파일을 다시 선택하세요.")
         return import_csv(path, self.repo, self.category_store)
 
     def export_period(self, month: str | None, date_from: str | None,
@@ -209,7 +226,7 @@ class Controller:
         check_fields({
             "date": lambda: parse_date(values.date),
             "type": lambda: parse_type(values.type),
-            "category": lambda: self.service.require_category(values.category.strip()),
+            "category": lambda: self._check_category(values.category),
             "amount": lambda: parse_screen_amount(values.amount),
         })
         if tx_id is None:
@@ -225,6 +242,11 @@ class Controller:
     def delete(self, tx_id: str) -> None:
         self._require(tx_id)
         self.service.delete(tx_id)
+
+    def _check_category(self, name: str) -> None:
+        value = name.strip()
+        screen_hint(lambda: self.service.require_category(value), "목록에서 고르거나 [+]로 추가하세요.",
+                    None if value else "카테고리를 선택하세요.")
 
     def _require(self, tx_id: str) -> None:
         if self.repo.get(tx_id) is None:

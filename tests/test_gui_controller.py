@@ -16,7 +16,7 @@ class ControllerTest(TempDirCase):
     def setUp(self):
         super().setUp()
         init_data_dir(self.dir)
-        self.c = Controller(self.dir, date(2024, 1, 20))
+        self.c = Controller(self.dir, lambda: date(2024, 1, 20))
         self.repo = TransactionRepository(self.dir)
 
     def test_months(self):

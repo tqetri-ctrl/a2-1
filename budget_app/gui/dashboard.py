@@ -179,11 +179,14 @@ class TransactionTable:
         self.app.controller.more()
         self.app.refresh()
 
-    def refresh(self) -> None:
-        selected = self.selected_id()
+    def clear(self) -> None:
         self.tree.delete(*self.tree.get_children())
         self.count_var.set("")
         self.more_button.state(["disabled"])
+
+    def refresh(self) -> None:
+        selected = self.selected_id()
+        self.clear()
         page = self.app.controller.page()
         for tx in page.rows:
             values = (tx.date, TYPE_LABELS[tx.type], tx.category, f"{tx.amount:,}",

@@ -81,12 +81,20 @@ class TransactionForm:
     def new(self, keep: bool = False) -> None:
         """빈 폼. keep이면 연속 입력을 위해 날짜·타입·카테고리를 남긴다."""
         if not keep:
-            self.vars["date"].set(self.app.controller.today.isoformat())
+            self._default_date = self.app.controller.today.isoformat()
+            self.vars["date"].set(self._default_date)
             self.vars["type"].set("expense")
             self.vars["category"].set("")
         for name in ("amount", "memo", "tags"):
             self.vars[name].set("")
         self._settle(None)
+
+    def roll_date(self) -> None:
+        """손대지 않은 새 폼의 기본 날짜가 지난 날이면 오늘로 바꾼다."""
+        if (self.tx_id is None and not self.is_dirty()
+                and self.vars["date"].get() == self._default_date
+                and self._default_date != self.app.controller.today.isoformat()):
+            self.new()
 
     def cancel(self) -> None:
         if self.confirm_discard():

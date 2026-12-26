@@ -2,7 +2,6 @@
 import argparse
 import sys
 import tkinter as tk
-from datetime import date
 from pathlib import Path
 
 from budget_app.decorators import close_logging, setup_logging
@@ -39,7 +38,7 @@ def main(argv: list[str] | None = None) -> int:
             root.destroy()
             return 1
         root = tk.Tk()
-        window = gui_app.App(root, Controller(data_dir, date.today()))
+        window = gui_app.App(root, Controller(data_dir))
         window.refresh()
         root.mainloop()
         return 0

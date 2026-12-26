@@ -26,7 +26,7 @@ class GuiCase(TempDirCase):
         box.showerror.side_effect = lambda title, text, **_: self.shown.append(("error", text))
         box.askyesno.side_effect = lambda title, text, **_: (
             self.shown.append(("ask", text)) or self.answer)
-        self.controller = Controller(self.dir, date(2024, 1, 20))
+        self.controller = Controller(self.dir, lambda: date(2024, 1, 20))
         self.app = App(self.root, self.controller)
 
     def _destroy(self) -> None:
