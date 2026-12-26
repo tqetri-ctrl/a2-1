@@ -1,0 +1,149 @@
+"""화면 상태와 동작. 위젯을 모르며 검증과 업무 규칙은 기존 모듈을 사용한다."""
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date
+from itertools import islice
+from pathlib import Path
+
+from budget_app.errors import AppError
+from budget_app.models import SearchFilter, Summary, Transaction
+from budget_app.recurring import RecurringStore
+from budget_app.repository import BudgetStore, CategoryStore, TransactionRepository
+from budget_app.services import BudgetService, TransactionService
+from budget_app.validators import parse_amount, parse_date, parse_month, parse_tags, parse_type
+
+PAGE_SIZE = 200
+
+
+@dataclass(frozen=True)
+class FormValues:
+    date: str
+    type: str
+    category: str
+    amount: str
+    memo: str = ""
+    tags: str = ""
+
+
+class FormError(Exception):
+    """입력 칸별 오류."""
+
+    def __init__(self, errors: dict[str, AppError]) -> None:
+        super().__init__(", ".join(errors))
+        self.errors = errors
+
+
+@dataclass(frozen=True)
+class Page:
+    rows: list[Transaction]
+    has_more: bool
+
+
+def normalize_amount(text: str) -> str:
+    """자리가 맞는 천 단위 쉼표만 없앤다. '1,5'는 그대로 두어 검증에서 걸리게 한다."""
+    value = text.strip()
+    if re.fullmatch(r"[0-9]{1,3}(,[0-9]{3})+", value):
+        return value.replace(",", "")
+    return value
+
+
+def check_fields(checks: dict[str, Callable[[], object]]) -> None:
+    """모든 칸을 검사해 오류를 한꺼번에 알린다."""
+    errors: dict[str, AppError] = {}
+    for name, check in checks.items():
+        try:
+            check()
+        except AppError as error:
+            errors[name] = error
+    if errors:
+        raise FormError(errors)
+
+
+class Controller:
+    def __init__(self, data_dir: Path, today: date) -> None:
+        self.data_dir = data_dir
+        self.today = today
+        self.month = today.strftime("%Y-%m")
+        self.condition = SearchFilter()
+        self.limit = PAGE_SIZE
+        self.repo = TransactionRepository(data_dir)
+        self.category_store = CategoryStore(data_dir)
+        self.rule_store = RecurringStore(data_dir)
+        self.budget_store = BudgetStore(data_dir)
+        self.service = TransactionService(self.repo, self.category_store, self.rule_store)
+        self.budget_service = BudgetService(self.repo, self.budget_store)
+
+    # 보기 ---------------------------------------------------------------
+    @property
+    def is_searching(self) -> bool:
+        return self.condition != SearchFilter()
+
+    def set_month(self, text: str) -> None:
+        self.month = parse_month(text)
+        self.limit = PAGE_SIZE
+
+    def shift_month(self, delta: int) -> None:
+        year, month = map(int, self.month.split("-"))
+        year, index = divmod(year * 12 + month - 1 + delta, 12)
+        self.set_month(f"{year:04d}-{index + 1:02d}")
+
+    def this_month(self) -> None:
+        self.set_month(self.today.strftime("%Y-%m"))
+
+    def set_search(self, date_from: str, date_to: str, type: str, category: str,
+                   query: str, tag: str) -> None:
+        start = parse_date(date_from) if date_from.strip() else None
+        end = parse_date(date_to) if date_to.strip() else None
+        if start and end and start > end:
+            raise AppError("시작일이 종료일보다 늦습니다.", "시작일에 더 이른 날짜를 입력하세요.")
+        self.condition = SearchFilter(
+            date_from=start, date_to=end, category=category or None,
+            type=parse_type(type) if type else None,
+            query=query or None, tag=tag.strip() or None,
+        )
+        self.limit = PAGE_SIZE
+
+    def clear_search(self) -> None:
+        self.condition = SearchFilter()
+        self.limit = PAGE_SIZE
+
+    def more(self) -> None:
+        self.limit += PAGE_SIZE
+
+    def page(self) -> Page:
+        condition = self.condition if self.is_searching else SearchFilter(
+            date_from=f"{self.month}-01", date_to=f"{self.month}-31")
+        # 리스트로 만든 뒤 제너레이터 참조를 버려 파일이 닫히게 한다.
+        rows = list(islice(self.service.search(condition), self.limit + 1))
+        return Page(rows[:self.limit], len(rows) > self.limit)
+
+    def summary(self) -> Summary:
+        return self.budget_service.summarize(self.month, top=3)
+
+    def categories(self) -> list[str]:
+        return self.category_store.list_all()
+
+    # 거래 ---------------------------------------------------------------
+    def get(self, tx_id: str) -> Transaction | None:
+        return self.repo.get(tx_id)
+
+    def save(self, tx_id: str | None, values: FormValues) -> Transaction:
+        amount = normalize_amount(values.amount)
+        check_fields({
+            "date": lambda: parse_date(values.date),
+            "type": lambda: parse_type(values.type),
+            "category": lambda: self.service.require_category(values.category.strip()),
+            "amount": lambda: parse_amount(amount),
+        })
+        if tx_id is None:
+            return self.service.add(
+                parse_type(values.type), parse_date(values.date), parse_amount(amount),
+                values.category.strip(), values.memo.strip(), parse_tags(values.tags))
+        return self.service.update(tx_id, {
+            "date": values.date, "type": values.type, "category": values.category,
+            "amount": amount, "memo": values.memo, "tags": values.tags,
+        })
+
+    def delete(self, tx_id: str) -> None:
+        self.service.delete(tx_id)
