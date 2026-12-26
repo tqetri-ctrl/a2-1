@@ -5,6 +5,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any, NoReturn, TypeVar
 
+from budget_app.csv_io import export_csv, import_csv
 from budget_app.decorators import (close_logging, handle_errors, log_call, measure_time,
                                    report, setup_logging)
 from budget_app.errors import AppError
@@ -243,6 +244,35 @@ def show_summary(args: argparse.Namespace) -> int:
         print(f"\n지출 TOP {len(summary.top)}")
         for rank, (category, amount) in enumerate(summary.top, 1):
             print(f"{rank}) {category} {amount}원")
+    return 0
+
+
+@command("export")
+def export_transactions(args: argparse.Namespace) -> int:
+    if args.month is None and args.date_from is None and args.date_to is None:
+        raise AppError("내보낼 기간 조건이 없습니다.", "-month YYYY-MM 또는 -from/-to 를 지정하세요.")
+    start, end = _date_range(args)
+    if args.month is not None:
+        month = parse_month(args.month)
+        start = max(filter(None, (start, f"{month}-01")))
+        end = min(filter(None, (end, f"{month}-31")))
+    path = Path(args.out)
+    target, data_dir = path.resolve(), args.data_dir.resolve()
+    if data_dir in target.parents and (target.suffix.lower() == ".jsonl"
+                                       or target.name.lower() == "meta.json"):
+        raise AppError("데이터 파일에는 내보낼 수 없습니다.", "-out 에 다른 파일 이름을 지정하세요.")
+    count = export_csv(path, _service(args).search(SearchFilter(date_from=start, date_to=end)))
+    print(f"[완료] {args.out} ({count} records)")
+    return 0
+
+
+@command("import")
+def import_transactions(args: argparse.Namespace) -> int:
+    result = import_csv(Path(args.source), TransactionRepository(args.data_dir),
+                        CategoryStore(args.data_dir))
+    for message in result.errors:
+        print(f"[건너뜀] {message}", file=sys.stderr)
+    print(f"[완료] imported={result.imported}, skipped={result.skipped}")
     return 0
 
 
