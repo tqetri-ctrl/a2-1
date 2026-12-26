@@ -5,6 +5,8 @@ import tkinter as tk
 from tkinter import ttk
 from typing import TYPE_CHECKING
 
+from budget_app.gui.controller import FormError, FormValues
+
 if TYPE_CHECKING:
     from budget_app.gui.app import App
 
@@ -123,3 +125,88 @@ class BudgetDialog(Dialog):
             self.app.set_status("예산 저장 완료")
             self.app.reload()
             self.app.run(self.fill)
+
+
+RULE_FIELDS = (("type", "타입"), ("day", "일자"), ("amount", "금액"), ("category", "카테고리"),
+               ("memo", "메모"), ("tags", "태그"))
+
+
+class RecurringDialog(Dialog):
+    def __init__(self, app: App) -> None:
+        super().__init__(app, "반복 내역")
+        self.vars = {name: tk.StringVar(self) for name, _ in RULE_FIELDS}
+        self.vars["type"].set("expense")
+        self.error_var = tk.StringVar(self)
+
+        columns = ("id", "type", "day", "amount", "category", "memo", "tags")
+        titles = ("ID", "타입", "일자", "금액", "카테고리", "메모", "태그")
+        self.tree = ttk.Treeview(self.body, columns=columns, show="headings", height=8,
+                                 selectmode="browse")
+        for name, title, width in zip(columns, titles, (80, 50, 40, 90, 90, 130, 90)):
+            self.tree.heading(name, text=title)
+            self.tree.column(name, width=width, anchor="e" if name == "amount" else "w")
+        self.tree.pack(fill="both", expand=True)
+        ttk.Button(self.body, text="선택 삭제", command=self.remove).pack(anchor="e", pady=4)
+
+        form = ttk.LabelFrame(self.body, text="새 반복 내역", padding=6)
+        form.pack(fill="x")
+        for index, (name, title) in enumerate(RULE_FIELDS):
+            row, column = divmod(index, 3)
+            ttk.Label(form, text=title).grid(row=row, column=column * 2, sticky="e", padx=(8, 4), pady=2)
+            if name == "type":
+                widget: ttk.Widget = ttk.Frame(form)
+                for text, value in (("지출", "expense"), ("수입", "income")):
+                    ttk.Radiobutton(widget, text=text, value=value,
+                                    variable=self.vars[name]).pack(side="left")
+            elif name == "category":
+                widget = ttk.Combobox(form, textvariable=self.vars[name], width=12, state="readonly",
+                                      values=app.controller.categories())
+            else:
+                widget = ttk.Entry(form, textvariable=self.vars[name], width=14)
+                widget.bind("<Return>", lambda event: self.add())
+            widget.grid(row=row, column=column * 2 + 1, sticky="w")
+        ttk.Button(form, text="추가", command=self.add).grid(row=2, column=5, sticky="e", pady=4)
+        ttk.Label(self.body, textvariable=self.error_var, style="Error.TLabel").pack(anchor="w")
+        self.apply_button = ttk.Button(self.body, command=self.apply,
+                                       text=f"선택한 달({app.controller.month})에 적용")
+        self.apply_button.pack(anchor="e")
+        self.app.run(self.fill)
+
+    def fill(self) -> None:
+        self.tree.delete(*self.tree.get_children())
+        for rule in self.app.controller.rules():
+            self.tree.insert("", "end", iid=rule.id, values=(
+                rule.id, "지출" if rule.type == "expense" else "수입", rule.day, f"{rule.amount:,}",
+                rule.category, " ".join(rule.memo.splitlines()), ",".join(rule.tags)))
+
+    def add(self) -> None:
+        self.error_var.set("")
+        values = {name: var.get() for name, var in self.vars.items()}
+        day = values.pop("day")
+
+        def attempt() -> None:
+            try:
+                self.app.controller.add_rule(day, FormValues(date="", **values))
+            except FormError as error:
+                self.error_var.set("\n".join(
+                    f"{problem.cause} {problem.hint}" for problem in error.errors.values()))
+                return
+            for name in ("day", "amount", "memo", "tags"):
+                self.vars[name].set("")
+            self.fill()
+
+        self.app.run(attempt)
+
+    def remove(self) -> None:
+        selection = self.tree.selection()
+        if selection and self.app.ask(f"반복 내역 {selection[0]}을(를) 삭제할까요?"):
+            self.app.run(lambda: self.app.controller.remove_rule(selection[0]))
+            self.app.run(self.fill)
+
+    def apply(self) -> None:
+        def attempt() -> None:
+            created, skipped = self.app.controller.apply_rules()
+            self.app.set_status(f"생성 {created}건, 건너뜀 {skipped}건")
+
+        self.app.run(attempt)
+        self.app.reload()

@@ -9,7 +9,7 @@ from budget_app.decorators import logger
 from budget_app.errors import AppError
 from budget_app.gui.controller import Controller
 from budget_app.gui.dashboard import SearchPanel, SummaryPanel, TransactionTable
-from budget_app.gui.dialogs import BudgetDialog, CategoryDialog
+from budget_app.gui.dialogs import BudgetDialog, CategoryDialog, RecurringDialog
 from budget_app.gui.form import TransactionForm
 
 FONT = "맑은 고딕"
@@ -85,7 +85,8 @@ class App:
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.form.add_category_button.configure(command=lambda: CategoryDialog(self))
         self.summary_panel.budget_button.configure(command=lambda: BudgetDialog(self))
-        for label, action in (("카테고리", lambda: CategoryDialog(self)),):
+        for label, action in (("카테고리", lambda: CategoryDialog(self)),
+                              ("반복 내역", lambda: RecurringDialog(self))):
             ttk.Button(self.bottom, text=label, command=action).pack(side="left", padx=(0, 6))
 
     def new_transaction(self) -> None:

@@ -7,12 +7,12 @@ from itertools import islice
 from pathlib import Path
 
 from budget_app.errors import AppError
-from budget_app.models import Budget, SearchFilter, Summary, Transaction
-from budget_app.recurring import RecurringStore
+from budget_app.models import Budget, RecurringRule, SearchFilter, Summary, Transaction
+from budget_app.recurring import RecurringStore, apply_month
 from budget_app.repository import BudgetStore, CategoryStore, TransactionRepository
 from budget_app.services import BudgetService, TransactionService
-from budget_app.validators import (parse_amount, parse_date, parse_month, parse_name,
-                                   parse_tags, parse_type)
+from budget_app.validators import (parse_amount, parse_date, parse_day, parse_month,
+                                   parse_name, parse_tags, parse_type)
 
 PAGE_SIZE = 200
 
@@ -145,6 +145,28 @@ class Controller:
 
     def budgets(self) -> list[Budget]:
         return self.budget_store.list_all()
+
+    # 반복 내역 ----------------------------------------------------------
+    def rules(self) -> list[RecurringRule]:
+        return self.rule_store.list_all()
+
+    def add_rule(self, day: str, values: FormValues) -> RecurringRule:
+        amount = normalize_amount(values.amount)
+        check_fields({
+            "day": lambda: parse_day(day),
+            "type": lambda: parse_type(values.type),
+            "category": lambda: self.service.require_category(values.category.strip()),
+            "amount": lambda: parse_amount(amount),
+        })
+        return self.rule_store.add(parse_type(values.type), parse_day(day), parse_amount(amount),
+                                   values.category.strip(), values.memo.strip(), parse_tags(values.tags))
+
+    def remove_rule(self, rule_id: str) -> None:
+        if not self.rule_store.remove(rule_id):
+            raise AppError(f"없는 반복 내역입니다: {rule_id}", "창을 다시 열어 확인하세요.")
+
+    def apply_rules(self) -> tuple[int, int]:
+        return apply_month(self.month, self.rule_store, self.service)
 
     # 거래 ---------------------------------------------------------------
     def get(self, tx_id: str) -> Transaction | None:
