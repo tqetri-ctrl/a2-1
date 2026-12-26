@@ -111,13 +111,22 @@ class TransactionForm:
         self._fill(tx)
         self._settle(tx.id)
 
-    def copy_from(self, tx: Transaction) -> None:
+    def copy_from(self, tx: Transaction) -> bool:
+        """복사했으면 True. 변경 버리기를 거절하면 False."""
         if not self.confirm_discard():
-            return
+            return False
         self.new()
         today = self.vars["date"].get()
         self._fill(tx)
         self.vars["date"].set(today)
+        return True
+
+    def drop_category(self) -> None:
+        """없어진 카테고리를 비운다. 손대지 않은 폼은 계속 손대지 않은 상태로 둔다."""
+        clean = not self.is_dirty()
+        self.vars["category"].set("")
+        if clean:
+            self._baseline = self._current()
 
     def refresh_categories(self) -> None:
         self.entries["category"]["values"] = self.app.controller.categories()
@@ -137,11 +146,7 @@ class TransactionForm:
                     self.errors[name].set(f"{problem.cause}\n{problem.hint}")
                 self.entries[next(iter(error.errors))].focus_set()
 
-        self.app.busy(True)
-        try:
-            self.app.run(attempt)
-        finally:
-            self.app.busy(False)
+        self.app.run_busy(attempt)
         if not saved:
             return
         tx = saved[0]

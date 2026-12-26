@@ -56,7 +56,7 @@ def parse_name(text: str) -> str:
 
 def parse_day(text: str) -> int:
     value = text.strip()
-    if not re.fullmatch(r"[0-9]{1,2}", value) or not 1 <= int(value) <= 31:
+    if not value.isdecimal() or not 1 <= int(value) <= 31:
         raise AppError("일자는 1~31이어야 합니다.", "예: 25")
     return int(value)
 

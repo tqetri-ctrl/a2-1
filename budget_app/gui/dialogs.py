@@ -30,6 +30,7 @@ class Dialog(tk.Toplevel):
 
 class CategoryDialog(Dialog):
     def __init__(self, app: App) -> None:
+        app.controller.categories()  # 읽을 수 없으면 창을 만들지 않는다.
         super().__init__(app, "카테고리")
         self.name_var = tk.StringVar(self)
         self.replace_var = tk.StringVar(self)
@@ -93,7 +94,7 @@ class CategoryDialog(Dialog):
                 self.app.reload()
                 self.fill()
 
-        self.app.run(attempt)
+        self.app.run_busy(attempt)
 
 
 class BudgetDialog(Dialog):
@@ -136,6 +137,7 @@ RULE_FIELDS = (("type", "타입"), ("day", "일자"), ("amount", "금액"), ("ca
 
 class RecurringDialog(Dialog):
     def __init__(self, app: App) -> None:
+        categories = app.controller.categories()  # 읽을 수 없으면 창을 만들지 않는다.
         super().__init__(app, "반복 내역")
         self.vars = {name: tk.StringVar(self) for name, _ in RULE_FIELDS}
         self.vars["type"].set("expense")
@@ -163,7 +165,7 @@ class RecurringDialog(Dialog):
                                     variable=self.vars[name]).pack(side="left")
             elif name == "category":
                 widget = ttk.Combobox(form, textvariable=self.vars[name], width=12, state="readonly",
-                                      values=app.controller.categories())
+                                      values=categories)
             else:
                 widget = ttk.Entry(form, textvariable=self.vars[name], width=14)
                 widget.bind("<Return>", lambda event: self.add())
@@ -202,7 +204,11 @@ class RecurringDialog(Dialog):
 
     def remove(self) -> None:
         selection = self.tree.selection()
-        if selection and self.app.ask(f"반복 내역 {selection[0]}을(를) 삭제할까요?"):
+        if not selection:
+            return
+        rule = self.tree.set(selection[0])
+        detail = f"{selection[0]} (매월 {rule['day']}일 {rule['category']} {rule['amount']}원)"
+        if self.app.ask(f"반복 내역 {detail}을 삭제할까요?"):
             self.app.run(lambda: self.app.controller.remove_rule(selection[0]))
             self.app.run(self.fill)
 
@@ -211,7 +217,7 @@ class RecurringDialog(Dialog):
             created, skipped = self.app.controller.apply_rules()
             self.app.set_status(f"생성 {created}건, 건너뜀 {skipped}건")
 
-        self.app.run(attempt)
+        self.app.run_busy(attempt)
         self.app.reload()
 
 
@@ -236,11 +242,7 @@ def import_csv_dialog(app: App) -> ImportResultDialog | None:
     if not name:
         return None
     done: list[ImportResult] = []
-    app.busy(True)
-    try:
-        app.run(lambda: done.append(app.controller.import_file(Path(name))))
-    finally:
-        app.busy(False)
+    app.run_busy(lambda: done.append(app.controller.import_file(Path(name))))
     if not done:
         return None
     app.reload()
@@ -284,7 +286,7 @@ class ExportDialog(Dialog):
             count = self.app.controller.export_file(Path(name), *period)
             self.app.set_status(f"{Path(name).name} ({count} records)")
 
-        if self.app.run(write):
+        if self.app.run_busy(write):
             self.destroy()
 
 

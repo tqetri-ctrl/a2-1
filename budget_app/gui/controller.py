@@ -177,6 +177,7 @@ class Controller:
         return self.rule_store.list_all()
 
     def add_rule(self, day: str, values: FormValues) -> RecurringRule:
+        self.categories()  # 파일 손상은 칸 오류가 아니라 팝업으로 알린다.
         check_fields({
             "day": lambda: parse_day(day),
             "type": lambda: parse_type(values.type),
@@ -223,6 +224,7 @@ class Controller:
         return self.repo.get(tx_id)
 
     def save(self, tx_id: str | None, values: FormValues) -> Transaction:
+        self.categories()  # 파일 손상은 칸 오류가 아니라 팝업으로 알린다.
         check_fields({
             "date": lambda: parse_date(values.date),
             "type": lambda: parse_type(values.type),
@@ -233,11 +235,19 @@ class Controller:
             return self.service.add(
                 parse_type(values.type), parse_date(values.date), parse_screen_amount(values.amount),
                 values.category.strip(), values.memo.strip(), parse_tags(values.tags))
-        self._require(tx_id)
-        return self.service.update(tx_id, {
+        current = self._require(tx_id)
+        amount = normalize_amount(values.amount)
+        shown = {
+            "date": current.date, "type": current.type, "category": current.category,
+            "amount": str(current.amount), "memo": current.memo, "tags": ",".join(current.tags),
+        }
+        entered = {
             "date": values.date, "type": values.type, "category": values.category,
-            "amount": normalize_amount(values.amount), "memo": values.memo, "tags": values.tags,
-        })
+            "amount": amount, "memo": values.memo, "tags": values.tags,
+        }
+        # 바꾼 칸만 저장해, 손대지 않은 메모의 공백·줄바꿈이 다듬어지지 않게 한다.
+        changes = {name: text for name, text in entered.items() if text != shown[name]}
+        return self.service.update(tx_id, changes) if changes else current
 
     def delete(self, tx_id: str) -> None:
         self._require(tx_id)
@@ -248,6 +258,8 @@ class Controller:
         screen_hint(lambda: self.service.require_category(value), "목록에서 고르거나 [+]로 추가하세요.",
                     None if value else "카테고리를 선택하세요.")
 
-    def _require(self, tx_id: str) -> None:
-        if self.repo.get(tx_id) is None:
+    def _require(self, tx_id: str) -> Transaction:
+        current = self.repo.get(tx_id)
+        if current is None:
             raise AppError(f"없는 데이터입니다: id={tx_id}", "F5로 다시 읽어 주세요.")
+        return current

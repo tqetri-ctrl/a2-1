@@ -84,6 +84,9 @@ class App:
         }
         for sequence, action in self.shortcuts.items():
             root.bind(sequence, lambda event, action=action: action())
+            if sequence.startswith("<Control-"):  # Caps Lock이 켜지면 대문자로 들어온다.
+                root.bind(sequence[:-2] + sequence[-2].upper() + ">",
+                          lambda event, action=action: action())
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.bind("<FocusIn>", lambda event: self.roll_date())  # 날짜가 바뀐 뒤 돌아온 경우
         self.form.add_category_button.configure(command=lambda: CategoryDialog(self))
@@ -115,8 +118,8 @@ class App:
         def copy() -> None:
             tx = self.controller.get(tx_id)
             if tx is not None:
-                self.form.copy_from(tx)
-                self.table.select(None)
+                if self.form.copy_from(tx):
+                    self.table.select(None)
 
         self.run(copy)
 
@@ -178,7 +181,7 @@ class App:
                 else:
                     form.load(tx)
             elif form.vars["category"].get() not in ("", *self.controller.categories()):
-                form.vars["category"].set("")
+                form.drop_category()
 
         failure: Exception | None = None
         try:
@@ -186,6 +189,14 @@ class App:
         except Exception as error:
             failure = error
         self.refresh(failure)
+
+    def run_busy(self, action: Callable[[], object]) -> bool:
+        """오래 걸릴 수 있는 작업: 대기 커서를 보이며 실행한다."""
+        self.busy(True)
+        try:
+            return self.run(action)
+        finally:
+            self.busy(False)
 
     def set_status(self, text: str) -> None:
         self.status.set(text)
